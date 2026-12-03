@@ -53,7 +53,7 @@ the scripts use its saved architecture. Training settings apply to new runs.
 | Class and demo seed | All five classes by default, two images per class; demo noise seed `62077` | **CLI** `--class-name bicycle`, `--seed SEED`, and `--output PATH` in [`demo.py`](demo.py). Use `--random-class --seed SEED` with `train.py --checkpoint` to let the script draw labels. |
 | Evaluation samples and noise | `512` generated images overall, `256` per class; evaluation noise seeds `1234` overall and `56017` per class | **Code** `N_OVERALL` and `N_CLASS` in [`evaluate.py`](evaluate.py). **CLI** `--overall-noise-seed` and `--class-noise-seed` in the same script. |
 | Metric and classifier settings | KID uses `100` subsets, up to `64` samples overall or `32` per class; IS uses `10` splits. Class hit rate uses balanced logistic regression on frozen Inception v3 features. | **Code** `metrics()` and `evaluate()` in [`evaluate.py`](evaluate.py). **CLI** `--inception-weights PATH` selects a local copy of the Inception weights. |
-| Three-mode comparison | Standard Gaussian noise, noise seed `1234`, random label seed `2026`, per-class noise seed `56017` | **Code** `NOISE_SEED`, `LABEL_SEED`, and `EXAMPLE_SEED` in [`compare_generation.py`](compare_generation.py). **CLI** `--conditional PATH`, `--unconditional PATH`, and `--output PATH` select its checkpoints and output directory. |
+| Three-mode comparison | Standard Gaussian noise, noise seed `1234`, random label seed `2026`, per-class noise seed `56017` | **Code** `NOISE_SEED`, `LABEL_SEED`, and `EXAMPLE_SEED` in [`compare_generation.py`](compare_generation.py). **CLI** `--conditional PATH`, `--unconditional PATH`, and `--output PATH` select its checkpoints and output directory. `--truncation 1.0` applies to the two AC-GAN modes. |
 | Real reference and outputs | Bundled validation split by default; external SYSU-Shape test sets work through `--test-dir` | **CLI** `--test-dir PATH` and `--output PATH` in [`evaluate.py`](evaluate.py). Matching `.mat` annotations enable the model's `crop64` preprocessing. See [test set layout](DEMO.md#evaluate-on-your-own-test-set). |
 
 For the archived 64×64 full-image runs, [`train_cbn.py`](train_cbn.py)
@@ -102,6 +102,8 @@ The original model reconstructs the paper appendix architecture for this dataset
 - Paper figure for the matched run [PNG](results/metrics_comparison.png) · [PDF](results/metrics_comparison.pdf)
 - [Three generation modes and 30 sample images](results/generation/) · [metrics](results/generation/metrics.json)
 - [Discriminator ablation](results/discriminator/comparison_crop64_hflip0.25_seed2026_step12000.png) · [overall and per-class scores](results/discriminator/scores.csv)
+- Final model results · [by-class comparison](results/final_model/by_class.png) · [three generation modes](results/final_model/generation_modes_compact.png) · [generation metrics](results/final_model/generation_metrics.json) · [plain AC-GAN scores at truncation 1.0](results/final_model/plain_acgan_scores.csv)
+- [Discriminator truncation comparison](results/discriminator_truncation/scores.csv) · [matched-noise AC-GAN samples](results/discriminator_truncation/comparison.png)
 
 The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. The repository includes six final checkpoints under `runs/` for the live demo, generation modes, and report comparisons. Intermediate checkpoints, training logs, and generated outputs stay local.
 
@@ -167,6 +169,16 @@ There are two ways to generate without specifying a class at the command line.
    ```
 
    [Results](results/generation/) include 10 PNGs per mode, a [comparison figure](results/generation/comparison.png), and [metrics.json](results/generation/metrics.json). The four metrics are FID, KID, Inception Score, and balanced class agreement. Class agreement is `null` for the noise-only GAN because it has no target labels. Classifier-predicted category counts are reported for all three modes. The metrics use 512 generated samples per mode, and specified-class generation also has per-class results.
+
+### Evaluate the final model
+
+```bash
+python compare_generation.py --conditional runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0 --output runs/final_report/modes
+python evaluate.py runs/plain_acgan/model_12000.pt --truncation 1.0 --output runs/final_report/plain
+```
+
+The two AC-GAN generation modes use the final EMA checkpoint and truncated
+noise. The separate unconditional GAN uses standard Gaussian noise.
 
 ### Discriminator ablation (PowerShell)
 

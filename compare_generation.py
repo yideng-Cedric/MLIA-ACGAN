@@ -2,6 +2,7 @@
 import argparse
 from pathlib import Path
 import json
+import math
 
 import torch
 from PIL import Image
@@ -30,7 +31,7 @@ def class_counts(labels, classes):
     return dict(zip(classes, counts.tolist()))
 
 
-def compare(conditional_path, unconditional_path, output, data_dir, weights_path):
+def compare(conditional_path, unconditional_path, output, data_dir, weights_path, *, truncation=0.0):
     torch.set_num_threads(4)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     split = load_split(data_dir)
@@ -64,7 +65,7 @@ def compare(conditional_path, unconditional_path, output, data_dir, weights_path
     specified = val_labels[label_indices][shuffle]
     random_labels = torch.randint(len(classes), (N_OVERALL,), generator=torch.Generator().manual_seed(LABEL_SEED))
     case_labels = torch.arange(len(classes)).repeat_interleave(N_CLASS)
-    class_images = sample(conditional, case_labels, device, shared_noise=True, noise_seed=EXAMPLE_SEED)
+    class_images = sample(conditional, case_labels, device, shared_noise=True, noise_seed=EXAMPLE_SEED, truncation=truncation)
     class_features, class_logits = features(extractor, class_images, device)
     class_prediction = classifier.predict(normalize(class_features).numpy())
     per_class = {}
@@ -79,7 +80,9 @@ def compare(conditional_path, unconditional_path, output, data_dir, weights_path
             "n_real_validation": len(val_labels),
             "n_generated_per_mode": N_OVERALL,
             "n_generated_per_conditional_class": N_CLASS,
-            "sampling": "standard_gaussian",
+            "sampling": "truncated_gaussian" if truncation else "standard_gaussian",
+            "conditional_truncation": truncation,
+            "unconditional_truncation": 0.0,
             "noise_seed": NOISE_SEED,
             "random_class_seed": LABEL_SEED,
             "conditional_label_mix": "validation_frequencies",
@@ -96,8 +99,8 @@ def compare(conditional_path, unconditional_path, output, data_dir, weights_path
         "modes": {},
     }
     sets = (
-        ("conditional", sample(conditional, specified, device, noise_seed=NOISE_SEED), specified),
-        ("random_class", sample(conditional, random_labels, device, noise_seed=NOISE_SEED), random_labels),
+        ("conditional", sample(conditional, specified, device, noise_seed=NOISE_SEED, truncation=truncation), specified),
+        ("random_class", sample(conditional, random_labels, device, noise_seed=NOISE_SEED, truncation=truncation), random_labels),
         ("unconditional_gan", sample_noise(noise_only, N_OVERALL, device, NOISE_SEED), None),
     )
     for name, images, labels in sets:
@@ -142,6 +145,11 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, default=Path("results/generation"))
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
     parser.add_argument("--inception-weights", type=Path)
+    parser.add_argument("--truncation", type=float, default=0.0,
+                        help="Latent limit for AC-GAN sampling; 0 uses standard Gaussian noise")
     args = parser.parse_args()
+    if not math.isfinite(args.truncation) or args.truncation < 0:
+        parser.error("--truncation must be finite and nonnegative")
     with threadpool_limits(limits=4):
-        compare(args.conditional, args.unconditional, args.output, args.data_dir, args.inception_weights)
+        compare(args.conditional, args.unconditional, args.output, args.data_dir,
+                args.inception_weights, truncation=args.truncation)
