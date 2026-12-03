@@ -18,8 +18,7 @@ from torch_fidelity.feature_extractor_inceptionv3 import FeatureExtractorIncepti
 from torch_fidelity.metric_isc import isc_features_to_metric
 from torch_fidelity.metric_kid import kid_features_to_metric
 
-from train import (DATA_DIR, calibrate_batch_norm, crop_annotation, image_tensor, load_generation_checkpoint, load_split,
-                   sample, sample_noise, save_samples)
+from train import DATA_DIR, calibrate_batch_norm, crop_annotation, image_tensor, load_generation_checkpoint, load_split, sample, sample_noise, save_samples
 from evaluate_cbn import agreement, features, within_class_distance
 
 
@@ -122,8 +121,7 @@ def test_rows(test_dir, classes):
     return rows
 
 
-def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=1234,
-             class_noise_seed=NOISE_SEED, truncation=0.0, *, test_dir=None, compare_ema=False):
+def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=1234, class_noise_seed=NOISE_SEED, truncation=0.0, *, test_dir=None, compare_ema=False):
     torch.set_num_threads(4)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     split = load_split(data_dir)
@@ -399,8 +397,7 @@ def main():
     if not math.isfinite(args.truncation) or args.truncation < 0:
         parser.error("--truncation must be finite and nonnegative")
     with threadpool_limits(limits=4):
-        evaluate(args.checkpoints, args.output, args.data_dir, args.inception_weights,
-                 args.overall_noise_seed, args.class_noise_seed, args.truncation, test_dir=args.test_dir, compare_ema=args.compare_ema)
+        evaluate(args.checkpoints, args.output, args.data_dir, args.inception_weights, args.overall_noise_seed, args.class_noise_seed, args.truncation, test_dir=args.test_dir, compare_ema=args.compare_ema)
 
 
 if __name__ == "__main__":

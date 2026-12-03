@@ -143,8 +143,7 @@ def save_samples(generator, conditional, classes, device, output, class_name=Non
         Image.fromarray(rgb.permute(1, 2, 0).numpy()).save(output / f"{name}.png")
 
 
-def train(split, framing, conditional, seed, steps, device, output, horizontal_flip_prob=0.0,
-          plain_acgan=False, *, no_cbn=False, no_translation=False, discriminator_mode="auxiliary"):
+def train(split, framing, conditional, seed, steps, device, output, horizontal_flip_prob=0.0, plain_acgan=False, *, no_cbn=False, no_translation=False, discriminator_mode="auxiliary"):
     classes = split["classes"]
     torch.manual_seed(seed)
     images = torch.stack([image_tensor(path, framing) for path, _ in split["train"]])
@@ -302,9 +301,7 @@ def main():
         save_samples(generator, conditional, classes, device, args.output, args.class_name, args.truncation,
                      random_class_seed=args.seed if args.random_class else None)
     else:
-        train(load_split(args.data_dir), args.framing, not args.unconditional,
-              args.seed, args.steps, device, args.output, args.horizontal_flip_prob,
-              args.plain_acgan, no_cbn=args.no_cbn, no_translation=args.no_translation, discriminator_mode=args.discriminator)
+        train(load_split(args.data_dir), args.framing, not args.unconditional, args.seed, args.steps, device, args.output, args.horizontal_flip_prob, args.plain_acgan, no_cbn=args.no_cbn, no_translation=args.no_translation, discriminator_mode=args.discriminator)
 
 
 if __name__ == "__main__":
