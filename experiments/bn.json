@@ -1,0 +1,44 @@
+{
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "step": 12000,
+  "truncation": 1.5,
+  "calibration_seed": 3210,
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "calibration_settings": [
+    [
+      32,
+      32
+    ],
+    [
+      32,
+      8
+    ],
+    [
+      32,
+      16
+    ],
+    [
+      32,
+      64
+    ],
+    [
+      32,
+      128
+    ],
+    [
+      16,
+      64
+    ],
+    [
+      64,
+      16
+    ]
+  ],
+  "host_weights": "inception.pth",
+  "host_output": "/mnt/output"
+}

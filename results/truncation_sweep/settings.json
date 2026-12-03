@@ -1,0 +1,18 @@
+{
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "thresholds": [
+    0,
+    0.5,
+    1,
+    1.5,
+    2
+  ],
+  "source_commit": "d233601f66a8b675fb94ea8d4be9d81382aa226d",
+  "source_archive": "truncation_results (2).zip",
+  "completion": {
+    "complete": true,
+    "actual_rows": 90,
+    "n_seeds": 3
+  }
+}

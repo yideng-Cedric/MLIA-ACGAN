@@ -4,6 +4,7 @@ import csv
 import json
 import math
 from collections import defaultdict
+from itertools import product
 from pathlib import Path
 
 import numpy as np
@@ -17,8 +18,7 @@ from torch_fidelity.feature_extractor_inceptionv3 import FeatureExtractorIncepti
 from torch_fidelity.metric_isc import isc_features_to_metric
 from torch_fidelity.metric_kid import kid_features_to_metric
 
-from train import (DATA_DIR, crop_annotation, image_tensor, load_generation_checkpoint, load_split,
-                   sample, sample_noise, save_samples)
+from train import DATA_DIR, calibrate_batch_norm, crop_annotation, image_tensor, load_generation_checkpoint, load_split, sample, sample_noise, save_samples
 from evaluate_cbn import agreement, features, within_class_distance
 
 
@@ -121,13 +121,19 @@ def test_rows(test_dir, classes):
     return rows
 
 
-def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=1234,
-             class_noise_seed=NOISE_SEED, truncation=0.0, *, test_dir=None):
+def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=1234, class_noise_seed=NOISE_SEED, truncation=0.0, *, test_dir=None, compare_ema=False):
     torch.set_num_threads(4)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     split = load_split(data_dir)
     classes = split["classes"]
     train_labels = torch.tensor([label for _, label in split["train"]])
+    if compare_ema:
+        for checkpoint in checkpoints:
+            saved = torch.load(checkpoint, map_location="cpu", weights_only=True)
+            if not saved["config"].get("conditional", True) or not {"generator", "generator_ema"} <= saved.keys():
+                raise ValueError("--compare-ema requires conditional checkpoints with raw and EMA generator weights")
+        del saved
+        class_counts = train_labels.bincount(minlength=len(classes)).float().to(device)
     real_rows = test_rows(test_dir, classes) if test_dir is not None else split["validation"]
     val_labels = torch.tensor([label for _, label in real_rows])
     annotated = [test_dir is None or (path.parent.name == "images" and crop_annotation(path).is_file())
@@ -147,16 +153,23 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
     flip_comparisons = defaultdict(dict)
     plain_comparisons = {}
     discriminator_comparisons = defaultdict(dict)
+    cbn_comparisons = defaultdict(dict)
+    translation_comparisons = defaultdict(dict)
+    ema_comparisons = defaultdict(dict)
+    weight_keys = ("generator", "generator_ema") if compare_ema else (None,)
     output.mkdir(parents=True, exist_ok=True)
 
-    for checkpoint in checkpoints:
-        generator, config, stored_classes, step = load_generation_checkpoint(checkpoint, device)
+    for checkpoint, weight_key in product(checkpoints, weight_keys):
+        generator, config, stored_classes, step = load_generation_checkpoint(checkpoint, device, weight_key=weight_key)
         framing = config.get("framing", "full64")
         conditional = config.get("conditional", True)
         seed = config["seed"]
         flip_prob = config.get("horizontal_flip_prob", 0.0)
         plain_acgan = config.get("plain_acgan", False)
         discriminator_mode = config.get("discriminator_mode", "auxiliary")
+        use_cbn = config.get("conditional_batch_norm", False)
+        translation = config.get("translation_max_px")
+        no_translation = conditional and not plain_acgan and translation == 0
         cbn_off = conditional and config.get("plain_acgan") is False and config.get("conditional_batch_norm") is False
         assert stored_classes == classes
         method = "conditional" if conditional else "unconditional"
@@ -168,9 +181,15 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             method = "cgan"
         elif cbn_off:
             method = "conditional_no_cbn"
+        if no_translation and discriminator_mode == "auxiliary":
+            method += "_no_translation"
+        comparison_method = method
+        if compare_ema:
+            calibrate_batch_norm(generator, class_counts, config.get("batch_size", 32), config.get("ema_bn_batches", 32))
+            method += "_raw" if weight_key == "generator" else "_ema"
         flip_suffix = f"_hflip{flip_prob:g}" if flip_prob else ""
         folder_name = f"{framing}_{method}{flip_suffix}_seed{seed}_step{step}"
-        if cbn_off:
+        if cbn_off and method in DISCRIMINATOR_NAMES:
             name, _ = DISCRIMINATOR_NAMES[method]
             folder_name = f"{name}_{framing}{flip_suffix}_seed{seed}_step{step}"
         folder = output / folder_name
@@ -203,6 +222,9 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             report["test_dir"] = str(test_dir)
             cropped = sum(annotated) if framing == "crop64" else 0
             report["reference_preprocessing"] = {"crop64": cropped, "full64": len(real) - cropped}
+        if compare_ema:
+            report["generator_weights"] = weight_key
+            report["batchnorm_calibration"] = dict(batch_size=config.get("batch_size", 32), batches=config.get("ema_bn_batches", 32))
         if conditional:
             fresh_images = sample(generator, target, device, shared_noise=True,
                                   noise_seed=class_noise_seed, truncation=latent_limit)
@@ -224,15 +246,25 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             _, model_name = DISCRIMINATOR_NAMES.get(method, ("", "AC-GAN"))
             if plain_acgan:
                 model_name = "Basic AC-GAN"
+            elif no_translation and discriminator_mode == "auxiliary":
+                model_name = "AC-GAN without translation"
+            if compare_ema:
+                model_name = "Raw weights" if weight_key == "generator" else "EMA weights"
             conditioning_grid(folder / "comparison.png", f"{framing} | {model_name} | seed {seed}",
                               classes, real, val_labels, rows, model_name)
-            if cbn_off:
+            if cbn_off and not compare_ema and method in DISCRIMINATOR_NAMES:
                 discriminator_comparisons[seed, step, framing, flip_prob][method] = rows
-            if plain_acgan:
+            if compare_ema:
+                ema_comparisons[checkpoint, seed, step, framing, comparison_method][weight_key] = (real, rows)
+            elif plain_acgan:
                 plain_comparisons[seed, step, framing] = rows
             elif method == "conditional":
                 flip_comparisons[seed, step, framing][flip_prob] = (real, rows)
                 conditional_samples[seed, step, framing] = rows
+            if not compare_ema and conditional and not plain_acgan and discriminator_mode == "auxiliary":
+                key = (seed, step, framing, flip_prob, config.get("batch_size"), config.get("adam_lr"), config.get("ema_decay"))
+                cbn_comparisons[key + (translation,)][use_cbn] = (real, rows)
+                translation_comparisons[key + (use_cbn,)][translation] = (real, rows)
         else:
             prediction = classifier.predict(normalize(fake_features).numpy())
             report["predicted_class_counts"] = dict(zip(
@@ -277,7 +309,7 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         print(f"{folder.name}: {report['overall']}", flush=True)
 
     with (output / "scores.csv").open("w", newline="", encoding="utf-8") as file:
-        writer = csv.DictWriter(file, fieldnames=list(score_rows[0]))
+        writer = csv.DictWriter(file, fieldnames=list(score_rows[0]), lineterminator="\n")
         writer.writeheader()
         writer.writerows(score_rows)
 
@@ -296,6 +328,28 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         plot_grid(output / f"horizontal_flip_seed{seed}_step{step}.png",
                   f"{framing} | Matched noise | Seed {seed} | {step:,} updates", classes, panels)
 
+
+    for (seed, step, framing, flip_prob, _, _, _, translation), variants in cbn_comparisons.items():
+        if variants.keys() != {False, True}:
+            continue
+        real, cbn_off_rows = variants[False]
+        _, cbn_on_rows = variants[True]
+        panels = [[("Real validation", real[val_labels == c][:1]), ("CBN off", cbn_off_rows[c][:4]), ("CBN on", cbn_on_rows[c][:4])] for c in range(len(classes))]
+        plot_grid(output / f"cbn_ablation_{framing}_translation{translation}_hflip{flip_prob:g}_seed{seed}_step{step}.png", f"{framing} | Matched noise | Seed {seed} | {step:,} updates", classes, panels)
+
+    for (seed, step, framing, flip_prob, _, _, _, use_cbn), variants in translation_comparisons.items():
+        if not {0, 4} <= variants.keys():
+            continue
+        real, translation_off = variants[0]
+        _, translation_on = variants[4]
+        panels = [[("Real validation", real[val_labels == c][:1]), ("Translation off (0px)", translation_off[c][:4]), ("Translation on (4px)", translation_on[c][:4])] for c in range(len(classes))]
+        plot_grid(output / f"translation_ablation_{framing}_cbn{int(use_cbn)}_hflip{flip_prob:g}_seed{seed}_step{step}.png", f"{framing} | Matched noise | Seed {seed} | {step:,} updates", classes, panels)
+
+    for (_, seed, step, framing, method), variants in ema_comparisons.items():
+        real, raw = variants["generator"]
+        _, ema = variants["generator_ema"]
+        panels = [[("Real validation", real[val_labels == c][:1]), ("Raw weights", raw[c][:4]), ("EMA weights", ema[c][:4])] for c in range(len(classes))]
+        plot_grid(output / f"ema_ablation_{framing}_{method}_seed{seed}_step{step}.png", f"{framing} | Matched noise | Seed {seed} | {step:,} updates", classes, panels)
 
     for key, basic_rows in plain_comparisons.items():
         seed, step, framing = key
@@ -334,6 +388,7 @@ def main():
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="SYSU-Shape root for the fixed split")
     parser.add_argument("--test-dir", type=Path, help="External test set with SYSU-Shape or flat class folders")
     parser.add_argument("--inception-weights", type=Path)
+    parser.add_argument("--compare-ema", action="store_true", help="Compare raw and EMA generator weights with matching BatchNorm recalibration")
     parser.add_argument("--overall-noise-seed", type=int, default=1234)
     parser.add_argument("--class-noise-seed", type=int, default=NOISE_SEED)
     parser.add_argument("--truncation", type=float, default=0.0,
@@ -342,8 +397,7 @@ def main():
     if not math.isfinite(args.truncation) or args.truncation < 0:
         parser.error("--truncation must be finite and nonnegative")
     with threadpool_limits(limits=4):
-        evaluate(args.checkpoints, args.output, args.data_dir, args.inception_weights,
-                 args.overall_noise_seed, args.class_noise_seed, args.truncation, test_dir=args.test_dir)
+        evaluate(args.checkpoints, args.output, args.data_dir, args.inception_weights, args.overall_noise_seed, args.class_noise_seed, args.truncation, test_dir=args.test_dir, compare_ema=args.compare_ema)
 
 
 if __name__ == "__main__":

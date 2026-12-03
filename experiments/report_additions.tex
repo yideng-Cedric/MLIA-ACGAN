@@ -1,0 +1,75 @@
+% Paste each marked block into the corresponding part of the team report.
+% Keep the team's existing section hierarchy and formatting.
+
+% EXPERIMENTS: after the plain-versus-augmented comparison.
+\textbf{CBN, translation, and EMA.}
+We separated three components of the augmented AC-GAN by varying one component
+at a time. Each comparison used checkpoints at 12,000 updates for seeds 42,
+123, and 2026 and matched latent samples for evaluation. In the conditional
+batch normalization (CBN) experiment, both generators received class labels;
+we replaced CBN with standard batch normalization in the comparison model.
+In the translation experiment, we compared a maximum shift of four pixels
+with zero shift while holding horizontal flips at 25\%. For the exponential
+moving average (EMA) experiment, we evaluated raw and averaged generator
+weights from the same checkpoints with the same BatchNorm calibration
+procedure. This comparison required no separate retraining.
+
+\begin{table}[t]
+  \centering
+  \small
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lcc@{}}
+    \hline
+    Comparison & FID $\downarrow$ & Class hit rate $\uparrow$ \\
+    \hline
+    CBN on $\to$ off & $156.74 \to 154.52$ & $74.38\% \to 76.51\%$ \\
+    Shift 0 px $\to$ 4 px & $201.82 \to 156.74$ & $46.09\% \to 74.38\%$ \\
+    Raw $\to$ EMA & $169.91 \to 156.74$ & $69.61\% \to 74.48\%$ \\
+    \hline
+  \end{tabular}
+  \caption{Mean results over three seeds for each paired comparison.
+  Class hit rate is measured by the independent evaluation classifier.}
+  \label{tab:acgan-component-ablations}
+\end{table}
+
+Translation improved both overall metrics in Table~\ref{tab:acgan-component-ablations},
+and EMA improved both when evaluated against the raw weights. Removing CBN
+modestly improved overall FID and class hit rate. The effect on class hit rate
+varied by class: it increased from 58.20\% to 62.37\% for cars and decreased
+from 64.58\% to 63.80\% for bicycles.
+
+% APPENDIX OR SHORT SECONDARY RESULTS SUBSECTION.
+\paragraph{Sampling, resizing, and BatchNorm calibration.}
+On three checkpoints trained with standard batch normalization, truncating
+the sampling noise to $[-1,1]$ reduced mean FID from 154.52 to 123.61 and
+increased class hit rate from 76.51\% to 92.92\%, relative to untruncated
+sampling. Mean within-class feature distance decreased from 0.318 to 0.261,
+indicating reduced diversity under this measure.
+The $\pm 1.0$ threshold gave the lowest mean FID among the tested settings.
+The $\pm 0.5$ threshold gave the highest class hit rate (95.13\%).
+
+We also compared bilinear, bicubic, and Lanczos resizing in a separate
+experiment with direct resizing and aspect-ratio-preserving padding, at
+12,000 and 24,000 updates. For example, at 12,000 updates with direct resizing,
+truncation at $\pm 1.5$, and a fixed bilinear evaluation reference, changing
+the training resize filter from bilinear to Lanczos increased bicycle class
+agreement from 75.13\% to 82.42\%. The main experiments used bilinear resizing.
+
+Finally, we evaluated seven BatchNorm recalibration schedules on fixed EMA
+generator checkpoints across three seeds. Overall FID ranged from 144.70 to
+146.17 and overall class hit rate from 82.55\% to 82.89\%. The default
+schedule of 32 batches with 32 samples each gave a mean FID of 145.03 and
+class hit rate of 82.55\%. Different schedules gave the best mean on each
+measure.
+
+% Use the following paragraph in Youngwoong Kim's Team Contributions entry.
+\paragraph{Youngwoong Kim.}
+Added separate controls for disabling conditional BatchNorm and translation
+in \texttt{train.py} and extended \texttt{evaluate.py} to compare raw and EMA
+generator weights. Ran three-seed ablations for all three components and
+recorded overall and per-class metrics. Compared and documented bilinear,
+bicubic, and Lanczos resizing with and without aspect-ratio-preserving padding.
+Swept sampling truncation thresholds and identified the settings that gave the
+lowest FID and highest class hit rate, while measuring within-class diversity.
+Tested seven BatchNorm recalibration schedules on fixed EMA checkpoints and
+compared their effects on FID and class hit rate.

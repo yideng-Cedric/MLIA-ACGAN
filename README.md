@@ -38,7 +38,7 @@ the scripts use its saved architecture. Training settings apply to new runs.
 | CBN | On for the earlier improved AC-GAN (the default), off for the final demo model and discriminator ablation | **CLI** `--no-cbn` in [`train.py`](train.py) switches to standard BatchNorm while retaining augmentation and EMA. CBN layer placement is **code** in `ConditionalGenerator` in [`train_cbn.py`](train_cbn.py). |
 | Discriminator | `auxiliary` for AC-GAN (default), `image-only` for the no-head ablation, `class-conditional` for cGAN | **CLI** `--discriminator` in [`train.py`](train.py). The variants share the conditional G. D is defined in [`train_cbn.py`](train_cbn.py) and [`ablation_models.py`](ablation_models.py). |
 | Plain and unconditional baselines | Plain AC-GAN keeps the auxiliary head and uses standard BatchNorm without augmentation or EMA. Unconditional GAN uses noise alone. | **CLI** `--plain-acgan` or `--unconditional` in [`train.py`](train.py). |
-| Horizontal flip and translation | `0.25` flip probability (CLI default `0.0`), translation up to `4` pixels in each direction in the improved runs | Flip is **CLI** `--horizontal-flip-prob 0.25`. Translation is **code** `translation_max_px` in `train()` in [`train.py`](train.py). |
+| Horizontal flip and translation | `0.25` flip probability (CLI default `0.0`), translation up to `4` pixels in each direction in the improved runs | **CLI** `--horizontal-flip-prob 0.25` and `--no-translation` in [`train.py`](train.py). |
 | Batch size and optimizer | Batch size `32`; Adam for G and D with learning rate `0.0002` and betas `(0.5, 0.999)` | **Code** `BATCH_SIZE` in [`train_cbn.py`](train_cbn.py) and the two Adam calls in `train()` in [`train.py`](train.py). |
 | Resolution and latent dimension | `64×64` RGB; `100`-dimensional Gaussian noise | **Code** `IMAGE_SIZE`, `SIZE_Z` in [`train.py`](train.py) and the matching network layers in [`train_cbn.py`](train_cbn.py). Changing either requires corresponding architecture changes and new weights. |
 | Auxiliary loss and EMA | Class cross-entropy has weight `1` per term in AC-GAN. EMA decay `0.999`, with BatchNorm recalibrated over `32` batches of `32` before saving EMA weights. | **Code** loss terms and calibration calls in `train()` in [`train.py`](train.py); `EMA_DECAY` and the conditional calibration routine in [`train_cbn.py`](train_cbn.py). |
@@ -60,6 +60,12 @@ For the archived 64×64 full-image runs, [`train_cbn.py`](train_cbn.py)
 takes `--variant`, `--seed`, and `--steps`. The separate 128×128 implementation
 uses `CONFIG` in [`main.py`](main.py), with CLI overrides including
 `--architecture`, `--image-size`, `--batch-size`, `--epochs`, and `--g-loss`.
+
+## Three-seed component and sampling studies
+
+[Experiment settings, results, and reproduction commands](experiments/README.md) cover the CBN, translation, and raw/EMA ablations, the five-threshold truncation sweep, the six resize configurations, and seven BatchNorm recalibration schedules. The saved results include per-run metrics, per-class scores, and three-seed means and standard deviations. [Report additions](experiments/report_additions.tex) provide the methods, results, and Youngwoong Kim's contribution statement.
+
+Use `--no-cbn` or `--no-translation` with `train.py` for the component controls. Use `evaluate.py --compare-ema` to compare raw and EMA weights from the same conditional checkpoint with matched noise and BatchNorm recalibration. These options also work with the discriminator variants and external test-set evaluation.
 
 ## Reproduce the earlier 64px full-image experiments
 

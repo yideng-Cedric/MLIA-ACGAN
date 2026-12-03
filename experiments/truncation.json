@@ -1,0 +1,18 @@
+{
+  "checkpoints": [
+    "/mnt/cbn/seed_42/cbn_off/model_12000.pt",
+    "/mnt/cbn/seed_123/cbn_off/model_12000.pt",
+    "/mnt/cbn/seed_2026/cbn_off/model_12000.pt"
+  ],
+  "data_dir": "/mnt/sysu_shape",
+  "weights": "/mnt/weights/inception.pth",
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "thresholds": [
+    0,
+    0.5,
+    1,
+    1.5,
+    2
+  ]
+}
