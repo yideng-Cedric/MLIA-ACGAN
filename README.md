@@ -20,6 +20,47 @@ The standard-noise comparison reports FID, KID, and Inception Score overall and 
 
 In the matched seed-2026 run, the improved CBN-on model reduced KID from 0.1511 to 0.0745 and increased classifier agreement from 27.4% to 77.2% under standard sampling.
 
+## Parameter reference
+
+The tables cover the 64×64 crop experiments run with [`train.py`](train.py).
+**CLI** settings can be changed in the command. **Code** settings are fixed in
+the current scripts. Each training run writes its settings to `config.json`
+and stores the model configuration in the checkpoint. When loading a checkpoint,
+the scripts use its saved architecture. Training settings apply to new runs.
+
+### Training
+
+| Parameter | Report setting | Where to change it |
+| --- | --- | --- |
+| Training seed and updates | Seed `2026`, `12000` updates for the main comparison and discriminator ablation | **CLI** in [`train.py`](train.py) using `--seed 2026 --steps 12000`. Defaults are `42` and `12000`. |
+| Image preprocessing | `crop64` (default). `full64` resizes the full image. Both use bilinear resizing. | **CLI** `--framing crop64` or `--framing full64`. Crop margin (`10%` of the object box width or height on each side before fitting the crop) and interpolation are **code** in `crop_box()` and `image_tensor()` in [`train.py`](train.py). |
+| Dataset and split | `sysu-shape-dataset/`, with 1,234 training and 307 validation images | **CLI** `--data-dir PATH` changes the dataset location. The split and class order are defined in [`sysu_split.json`](sysu_split.json). |
+| CBN | On for the earlier improved AC-GAN (the default), off for the final demo model and discriminator ablation | **CLI** `--no-cbn` in [`train.py`](train.py) switches to standard BatchNorm while retaining augmentation and EMA. CBN layer placement is **code** in `ConditionalGenerator` in [`train_cbn.py`](train_cbn.py). |
+| Discriminator | `auxiliary` for AC-GAN (default), `image-only` for the no-head ablation, `class-conditional` for cGAN | **CLI** `--discriminator` in [`train.py`](train.py). The variants share the conditional G. D is defined in [`train_cbn.py`](train_cbn.py) and [`ablation_models.py`](ablation_models.py). |
+| Plain and unconditional baselines | Plain AC-GAN keeps the auxiliary head and uses standard BatchNorm without augmentation or EMA. Unconditional GAN uses noise alone. | **CLI** `--plain-acgan` or `--unconditional` in [`train.py`](train.py). |
+| Horizontal flip and translation | `0.25` flip probability (CLI default `0.0`), translation up to `4` pixels in each direction in the improved runs | Flip is **CLI** `--horizontal-flip-prob 0.25`. Translation is **code** `translation_max_px` in `train()` in [`train.py`](train.py). |
+| Batch size and optimizer | Batch size `32`; Adam for G and D with learning rate `0.0002` and betas `(0.5, 0.999)` | **Code** `BATCH_SIZE` in [`train_cbn.py`](train_cbn.py) and the two Adam calls in `train()` in [`train.py`](train.py). |
+| Resolution and latent dimension | `64×64` RGB; `100`-dimensional Gaussian noise | **Code** `IMAGE_SIZE`, `SIZE_Z` in [`train.py`](train.py) and the matching network layers in [`train_cbn.py`](train_cbn.py). Changing either requires corresponding architecture changes and new weights. |
+| Auxiliary loss and EMA | Class cross-entropy has weight `1` per term in AC-GAN. EMA decay `0.999`, with BatchNorm recalibrated over `32` batches of `32` before saving EMA weights. | **Code** loss terms and calibration calls in `train()` in [`train.py`](train.py); `EMA_DECAY` and the conditional calibration routine in [`train_cbn.py`](train_cbn.py). |
+| Determinism and output | Deterministic kernels for the seed-2026 runs. Checkpoints at steps `4000`, `8000`, and `12000`. | **CLI** `--deterministic` and `--output PATH` in [`train.py`](train.py). The `4000`-step save interval is **code** in `train()`. Use the CUDA environment settings shown in the commands below. |
+
+### Inference and evaluation
+
+| Parameter | Default or report setting | Where to change it |
+| --- | --- | --- |
+| Checkpoint | Demo defaults to `runs/discriminator/seed2026/auxiliary/model_12000.pt` | **CLI** `--checkpoint PATH` in [`demo.py`](demo.py) or [`train.py`](train.py) for generation. Pass checkpoint paths as positional arguments to [`evaluate.py`](evaluate.py). The loader chooses EMA weights when available. |
+| Truncation | `1.0` for the live demo and discriminator ablation; `0.0` for the earlier main comparison; `1.5` for the earlier truncation experiment | **CLI** `--truncation` in [`demo.py`](demo.py), [`train.py`](train.py) with `--checkpoint`, or [`evaluate.py`](evaluate.py) for a conditional model. Demo defaults to `1.0`; the other two default to `0.0` (standard Gaussian). This is a sampling setting. |
+| Class and demo seed | All five classes by default, two images per class; demo noise seed `62077` | **CLI** `--class-name bicycle`, `--seed SEED`, and `--output PATH` in [`demo.py`](demo.py). Use `--random-class --seed SEED` with `train.py --checkpoint` to let the script draw labels. |
+| Evaluation samples and noise | `512` generated images overall, `256` per class; evaluation noise seeds `1234` overall and `56017` per class | **Code** `N_OVERALL` and `N_CLASS` in [`evaluate.py`](evaluate.py). **CLI** `--overall-noise-seed` and `--class-noise-seed` in the same script. |
+| Metric and classifier settings | KID uses `100` subsets, up to `64` samples overall or `32` per class; IS uses `10` splits. Class hit rate uses balanced logistic regression on frozen Inception v3 features. | **Code** `metrics()` and `evaluate()` in [`evaluate.py`](evaluate.py). **CLI** `--inception-weights PATH` selects a local copy of the Inception weights. |
+| Three-mode comparison | Standard Gaussian noise, noise seed `1234`, random label seed `2026`, per-class noise seed `56017` | **Code** `NOISE_SEED`, `LABEL_SEED`, and `EXAMPLE_SEED` in [`compare_generation.py`](compare_generation.py). **CLI** `--conditional PATH`, `--unconditional PATH`, and `--output PATH` select its checkpoints and output directory. |
+| Real reference and outputs | Bundled validation split by default; external SYSU-Shape test sets work through `--test-dir` | **CLI** `--test-dir PATH` and `--output PATH` in [`evaluate.py`](evaluate.py). Matching `.mat` annotations enable the model's `crop64` preprocessing. See [test set layout](DEMO.md#evaluate-on-your-own-test-set). |
+
+For the archived 64×64 full-image runs, [`train_cbn.py`](train_cbn.py)
+takes `--variant`, `--seed`, and `--steps`. The separate 128×128 implementation
+uses `CONFIG` in [`main.py`](main.py), with CLI overrides including
+`--architecture`, `--image-size`, `--batch-size`, `--epochs`, and `--g-loss`.
+
 ## Reproduce the earlier 64px full-image experiments
 
 Use the environment from the [local setup](#local-windows-powershell). Run these commands from the repository root.
