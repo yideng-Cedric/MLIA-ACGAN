@@ -128,7 +128,7 @@ def compare(conditional_path, unconditional_path, output, data_dir, weights_path
         "conditional": {"noise_seed": EXAMPLE_SEED, "samples_per_class": 2},
         "random_class": {"input_labels": [classes[c] for c in random_labels[:10].tolist()]},
     }
-    rows = [[(115, heading, images)] for heading, images in zip(
+    rows = [[(heading, images)] for heading, images in zip(
         ("Two samples per class", "AC-GAN with internally sampled labels", "GAN trained without labels"), examples)]
     plot_grid(output / "comparison.png", "SYSU-Shape | Three generation modes",
               ["Conditional", "Random class", "Noise only"], rows)

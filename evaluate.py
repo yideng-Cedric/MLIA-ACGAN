@@ -25,6 +25,11 @@ from evaluate_cbn import agreement, features, within_class_distance
 N_OVERALL = 512
 N_CLASS = 256
 NOISE_SEED = 56017
+DISCRIMINATOR_NAMES = {
+    "conditional_no_cbn": ("acgan", "AC-GAN"),
+    "conditional_no_aux": ("no_aux", "No auxiliary head"),
+    "cgan": ("cgan", "cGAN"),
+}
 
 
 def frechet_distance(real, fake):
@@ -48,33 +53,47 @@ def metrics(real, fake, logits, kid_subset_size):
     }
 
 
-def paste_row(canvas, tiles, x, y):
-    for image in tiles:
-        tile = Image.fromarray(image.permute(1, 2, 0).numpy())
-        tile = tile.resize((96, 64) if tile.width == 96 else (64, 64))
-        canvas.paste(tile, (x + (96 - tile.width) // 2, y))
-        x += 101
-
-
 def plot_grid(output, label, classes, panels):
-    canvas = Image.new("RGB", (1120, 52 + 100 * len(panels)), "white")
+    regular = ImageFont.load_default(size=16)
+    bold = ImageFont.load_default(size=22)
+    tile_height, tile_gap, panel_gap = 112, 8, 22
+    margin, row_height = 16, tile_height + 36
+    name_width = math.ceil(max(regular.getlength(name) for name in classes))
+    first_panel = margin + name_width + panel_gap
+    width = margin * 2 + math.ceil(bold.getlength(label))
+    layout = []
+    for panels_in_row in panels:
+        x = first_panel
+        row = []
+        for heading, images in panels_in_row:
+            widths = [round(tile_height * image.shape[-1] / image.shape[-2]) for image in images]
+            row.append((x, heading, images, widths))
+            images_width = sum(widths) + tile_gap * (len(widths) - 1)
+            panel_width = max(images_width, math.ceil(regular.getlength(heading)))
+            width = max(width, x + panel_width + margin)
+            x += panel_width + panel_gap
+        layout.append(row)
+
+    canvas = Image.new("RGB", (width, 50 + row_height * len(layout)), "white")
     draw = ImageDraw.Draw(canvas)
-    regular = ImageFont.load_default(size=15)
-    bold = ImageFont.load_default(size=21)
-    draw.text((14, 10), label, fill="#182531", font=bold)
-    for row, (name, tiles) in enumerate(zip(classes, panels)):
-        y = 50 + row * 100
-        draw.text((14, y + 24), name, fill="#182531", font=regular)
-        for x, heading, images in tiles:
-            draw.text((x, y - 5), heading, fill="#475561", font=regular)
-            paste_row(canvas, images, x - 14, y + 17)
+    draw.text((margin, 10), label, fill="#182531", font=bold)
+    for index, (name, row) in enumerate(zip(classes, layout)):
+        y = 46 + index * row_height
+        draw.text((margin, y + 67), name, fill="#182531", font=regular)
+        for x, heading, images, widths in row:
+            draw.text((x, y), heading, fill="#475561", font=regular)
+            for image, width in zip(images, widths):
+                tile = Image.fromarray(image.permute(1, 2, 0).numpy())
+                tile = tile.resize((width, tile_height), Image.Resampling.LANCZOS)
+                canvas.paste(tile, (x, y + 24))
+                x += width + tile_gap
     canvas.save(output)
 
 
-def conditioning_grid(output, name, classes, real, labels, generated):
+def conditioning_grid(output, name, classes, real, labels, generated, model_name):
     rows = [
-        [(115, "Held-out real photos", real[labels == c][:2]),
-         (335, "AC-GAN with fixed noise across classes", generated[c][:6])]
+        [("Real photo", real[labels == c][:2]),
+         (f"{model_name} | fixed noise across classes", generated[c][:6])]
         for c in range(len(classes))
     ]
     plot_grid(output, name, classes, rows)
@@ -82,9 +101,9 @@ def conditioning_grid(output, name, classes, real, labels, generated):
 
 def noise_grid(output, name, classes, real, labels, generated):
     references = torch.stack([real[labels == c][0] for c in range(len(classes))])
-    rows = [[(115, "Held-out real photos (one per class)", references)],
-            [(115, "Ten fixed noise draws, G(z)", generated[:5])],
-            [(115, "Noise draws continued", generated[5:10])]]
+    rows = [[("Real photo", references)],
+            [("Ten fixed noise draws, G(z)", generated[:5])],
+            [("Noise draws continued", generated[5:10])]]
     plot_grid(output, name, ["Real", "Generated", "Generated"], rows)
 
 
@@ -110,6 +129,7 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
     conditional_samples = {}
     flip_comparisons = defaultdict(dict)
     plain_comparisons = {}
+    discriminator_comparisons = defaultdict(dict)
     output.mkdir(parents=True, exist_ok=True)
 
     for checkpoint in checkpoints:
@@ -119,12 +139,24 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         seed = config["seed"]
         flip_prob = config.get("horizontal_flip_prob", 0.0)
         plain_acgan = config.get("plain_acgan", False)
+        discriminator_mode = config.get("discriminator_mode", "auxiliary")
+        cbn_off = conditional and config.get("plain_acgan") is False and config.get("conditional_batch_norm") is False
         assert stored_classes == classes
         method = "conditional" if conditional else "unconditional"
         if plain_acgan:
             method = "plain_acgan"
+        elif conditional and discriminator_mode == "image-only":
+            method = "conditional_no_aux"
+        elif conditional and discriminator_mode == "class-conditional":
+            method = "cgan"
+        elif cbn_off:
+            method = "conditional_no_cbn"
         flip_suffix = f"_hflip{flip_prob:g}" if flip_prob else ""
-        folder = output / f"{framing}_{method}{flip_suffix}_seed{seed}_step{step}"
+        folder_name = f"{framing}_{method}{flip_suffix}_seed{seed}_step{step}"
+        if cbn_off:
+            name, _ = DISCRIMINATOR_NAMES[method]
+            folder_name = f"{name}_{framing}{flip_suffix}_seed{seed}_step{step}"
+        folder = output / folder_name
         folder.mkdir(parents=True, exist_ok=True)
         if framing not in cached:
             train_images = torch.stack([image_tensor(path, framing) for path, _ in split["train"]])
@@ -167,12 +199,16 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             report["feature_diversity_real"] = within_class_distance(val_features, val_labels, len(classes))
             report["feature_diversity_generated"] = within_class_distance(fresh_features, target, len(classes))
             rows = fresh_images.unflatten(0, (len(classes), N_CLASS))
-            model_name = "Basic AC-GAN" if plain_acgan else f"AC-GAN | HFlip {flip_prob:.0%}"
+            _, model_name = DISCRIMINATOR_NAMES.get(method, ("", "AC-GAN"))
+            if plain_acgan:
+                model_name = "Basic AC-GAN"
             conditioning_grid(folder / "comparison.png", f"{framing} | {model_name} | seed {seed}",
-                              classes, real, val_labels, rows)
+                              classes, real, val_labels, rows, model_name)
+            if cbn_off:
+                discriminator_comparisons[seed, step, framing, flip_prob][method] = rows
             if plain_acgan:
                 plain_comparisons[seed, step, framing] = rows
-            else:
+            elif method == "conditional":
                 flip_comparisons[seed, step, framing][flip_prob] = (real, rows)
                 conditional_samples[seed, step, framing] = rows
         else:
@@ -186,12 +222,12 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             if (seed, step, framing) in conditional_samples:
                 conditioned = conditional_samples[seed, step, framing]
                 panels = [
-                    [(115, "Real validation", real[val_labels == c][:1]),
-                     (335, "Conditional | two fixed noise draws", conditioned[c][:2])]
+                    [("Real photo", real[val_labels == c][:1]),
+                     ("Conditional | two fixed noise draws", conditioned[c][:2])]
                     for c in range(len(classes))
                 ]
-                panels += [[(115, "Unconditional | five noise draws", noise_draws[:5])],
-                           [(115, "Unconditional | five more noise draws", noise_draws[5:])]]
+                panels += [[("Unconditional | five noise draws", noise_draws[:5])],
+                           [("Unconditional | five more noise draws", noise_draws[5:])]]
                 plot_grid(output / f"conditional_vs_unconditional_seed{seed}_step{step}.png",
                           f"SYSU-Shape | {framing} | Seed {seed}",
                           [*classes, "Generated", "Generated"], panels)
@@ -230,9 +266,9 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         (probability,) = variants.keys() - {0.0}
         _, flipped = variants[probability]
         panels = [
-            [(115, "Real validation", real[val_labels == c][:1]),
-             (240, "Translation baseline", baseline[c][:4]),
-             (660, f"Translation + horizontal flip ({probability:.0%})", flipped[c][:4])]
+            [("Real photo", real[val_labels == c][:1]),
+             ("Translation baseline", baseline[c][:4]),
+             (f"Translation + horizontal flip ({probability:.0%})", flipped[c][:4])]
             for c in range(len(classes))
         ]
         plot_grid(output / f"horizontal_flip_seed{seed}_step{step}.png",
@@ -245,13 +281,28 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             if not probability:
                 continue
             panels = [
-                [(115, "Real validation", real[val_labels == c][:1]),
-                 (240, "Basic AC-GAN", basic_rows[c][:4]),
-                 (660, f"AC-GAN + translation + CBN + EMA + flip ({probability:.0%})", current_rows[c][:4])]
+                [("Real photo", real[val_labels == c][:1]),
+                 ("Basic AC-GAN", basic_rows[c][:4]),
+                 (f"AC-GAN + translation + CBN + EMA + flip ({probability:.0%})", current_rows[c][:4])]
                 for c in range(len(classes))
             ]
             plot_grid(output / f"basic_vs_current_seed{seed}_step{step}.png",
                       f"{framing} | Matched noise | Seed {seed} | {step:,} updates", classes, panels)
+
+
+    for (seed, step, framing, flip_prob), variants in discriminator_comparisons.items():
+        if not DISCRIMINATOR_NAMES.keys() <= variants.keys():
+            continue
+        real, _, _ = cached[framing]
+        panels = [
+            [("Real photo", real[val_labels == c][:1])]
+            + [(name, variants[method][c][:2])
+               for method, (_, name) in DISCRIMINATOR_NAMES.items()]
+            for c in range(len(classes))
+        ]
+        suffix = f"_hflip{flip_prob:g}" if flip_prob else ""
+        plot_grid(output / f"comparison_{framing}{suffix}_seed{seed}_step{step}.png",
+                  f"Matched noise | CBN off | Truncation {truncation:g} | Seed {seed}", classes, panels)
 
 
 def main():

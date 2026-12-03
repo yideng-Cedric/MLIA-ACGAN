@@ -1,0 +1,180 @@
+{
+  "framing": "crop64",
+  "conditional": true,
+  "seed": 2026,
+  "step": 12000,
+  "method": "cgan",
+  "horizontal_flip_prob": 0.25,
+  "truncation": 1.0,
+  "checkpoint": "runs\\discriminator\\seed2026\\class-conditional\\model_12000.pt",
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "classes": [
+    "airplane",
+    "bicycle",
+    "boat",
+    "car",
+    "motorbike"
+  ],
+  "overall": {
+    "n_real": 307,
+    "n_generated": 512,
+    "frechet_inception_distance": 157.02861876297194,
+    "kernel_inception_distance_mean": 0.06900895357131959,
+    "kernel_inception_distance_std": 0.007209309422738207,
+    "inception_score_mean": 4.531329120599009,
+    "inception_score_std": 0.3485852795307937
+  },
+  "classifier_on_real": {
+    "n": 307,
+    "correct": 302,
+    "balanced_accuracy": 0.9855031349573441,
+    "confusion_matrix": [
+      [
+        92,
+        0,
+        0,
+        2,
+        0
+      ],
+      [
+        0,
+        44,
+        0,
+        0,
+        1
+      ],
+      [
+        0,
+        0,
+        39,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        60,
+        0
+      ],
+      [
+        0,
+        2,
+        0,
+        0,
+        67
+      ]
+    ]
+  },
+  "per_class": {
+    "airplane": {
+      "n_real": 94,
+      "n_generated": 256,
+      "frechet_inception_distance": 166.8280506219475,
+      "kernel_inception_distance_mean": 0.12363534450531005,
+      "kernel_inception_distance_std": 0.016083805932748337,
+      "inception_score_mean": 2.2284964405134984,
+      "inception_score_std": 0.22403952392418328
+    },
+    "bicycle": {
+      "n_real": 45,
+      "n_generated": 256,
+      "frechet_inception_distance": 320.80555419928356,
+      "kernel_inception_distance_mean": 0.22949285984039305,
+      "kernel_inception_distance_std": 0.013682226435559577,
+      "inception_score_mean": 2.727848844256775,
+      "inception_score_std": 0.3142258763654931
+    },
+    "boat": {
+      "n_real": 39,
+      "n_generated": 256,
+      "frechet_inception_distance": 198.33893127218255,
+      "kernel_inception_distance_mean": 0.1031492805480957,
+      "kernel_inception_distance_std": 0.008409517687666507,
+      "inception_score_mean": 2.534478670949697,
+      "inception_score_std": 0.18329490456722106
+    },
+    "car": {
+      "n_real": 60,
+      "n_generated": 256,
+      "frechet_inception_distance": 226.53484098875327,
+      "kernel_inception_distance_mean": 0.13201014280319215,
+      "kernel_inception_distance_std": 0.012036553112222808,
+      "inception_score_mean": 2.866804455055056,
+      "inception_score_std": 0.23698786453509793
+    },
+    "motorbike": {
+      "n_real": 69,
+      "n_generated": 256,
+      "frechet_inception_distance": 160.0753300881138,
+      "kernel_inception_distance_mean": 0.082200186252594,
+      "kernel_inception_distance_std": 0.011095286674126419,
+      "inception_score_mean": 2.552007370153551,
+      "inception_score_std": 0.23487051952919702
+    }
+  },
+  "classifier_on_generated": {
+    "n": 1280,
+    "correct": 1081,
+    "balanced_accuracy": 0.84453125,
+    "confusion_matrix": [
+      [
+        235,
+        0,
+        20,
+        0,
+        1
+      ],
+      [
+        4,
+        200,
+        27,
+        2,
+        23
+      ],
+      [
+        1,
+        0,
+        255,
+        0,
+        0
+      ],
+      [
+        12,
+        8,
+        55,
+        156,
+        25
+      ],
+      [
+        0,
+        19,
+        2,
+        0,
+        235
+      ]
+    ]
+  },
+  "class_hit_rate": {
+    "airplane": 0.91796875,
+    "bicycle": 0.78125,
+    "boat": 0.99609375,
+    "car": 0.609375,
+    "motorbike": 0.91796875
+  },
+  "feature_diversity_real": [
+    0.27410173416137695,
+    0.30890917778015137,
+    0.3858031630516052,
+    0.3128364682197571,
+    0.25163424015045166
+  ],
+  "feature_diversity_generated": [
+    0.2631547451019287,
+    0.2990189790725708,
+    0.284789502620697,
+    0.3132596015930176,
+    0.2610442042350769
+  ]
+}
