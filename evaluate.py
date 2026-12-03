@@ -17,7 +17,7 @@ from torch_fidelity.feature_extractor_inceptionv3 import FeatureExtractorIncepti
 from torch_fidelity.metric_isc import isc_features_to_metric
 from torch_fidelity.metric_kid import kid_features_to_metric
 
-from train import (DATA_DIR, image_tensor, load_generation_checkpoint, load_split,
+from train import (DATA_DIR, crop_annotation, image_tensor, load_generation_checkpoint, load_split,
                    sample, sample_noise, save_samples)
 from evaluate_cbn import agreement, features, within_class_distance
 
@@ -111,10 +111,12 @@ def test_rows(test_dir, classes):
     extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
     rows = []
     for label, name in enumerate(classes):
-        images = [path for path in sorted((test_dir / name).glob("*"))
+        class_dir = test_dir / name
+        image_dir = class_dir / "images" if (class_dir / "images").is_dir() else class_dir
+        images = [path for path in sorted(image_dir.glob("*"))
                   if path.is_file() and path.suffix.lower() in extensions]
         if len(images) < 2:
-            raise ValueError(f"{test_dir / name} must contain at least two test images")
+            raise ValueError(f"{image_dir} must contain at least two test images")
         rows.extend((path, label) for path in images)
     return rows
 
@@ -128,6 +130,8 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
     train_labels = torch.tensor([label for _, label in split["train"]])
     real_rows = test_rows(test_dir, classes) if test_dir is not None else split["validation"]
     val_labels = torch.tensor([label for _, label in real_rows])
+    annotated = [test_dir is None or (path.parent.name == "images" and crop_annotation(path).is_file())
+                 for path, _ in real_rows]
     extractor = FeatureExtractorInceptionV3(
         "inception-v3-compat", ["2048", "logits_unbiased"],
         feature_extractor_weights_path=weights_path,
@@ -173,8 +177,8 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         folder.mkdir(parents=True, exist_ok=True)
         if framing not in cached:
             train_images = torch.stack([image_tensor(path, framing) for path, _ in split["train"]])
-            reference_framing = "full64" if test_dir is not None else framing
-            real = torch.stack([image_tensor(path, reference_framing) for path, _ in real_rows])
+            real = torch.stack([image_tensor(path, framing if has_annotation else "full64")
+                                for (path, _), has_annotation in zip(real_rows, annotated)])
             train_features, _ = features(extractor, train_images, device)
             val_features, _ = features(extractor, real, device)
             classifier = LogisticRegression(class_weight="balanced", max_iter=1000)
@@ -197,6 +201,8 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
                       classifier_on_real=agreement(val_pred, val_labels.numpy(), classes))
         if test_dir is not None:
             report["test_dir"] = str(test_dir)
+            cropped = sum(annotated) if framing == "crop64" else 0
+            report["reference_preprocessing"] = {"crop64": cropped, "full64": len(real) - cropped}
         if conditional:
             fresh_images = sample(generator, target, device, shared_noise=True,
                                   noise_seed=class_noise_seed, truncation=latent_limit)
@@ -326,7 +332,7 @@ def main():
     parser.add_argument("checkpoints", nargs="+", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="SYSU-Shape root for the fixed split")
-    parser.add_argument("--test-dir", type=Path, help="External test images in one folder per SYSU-Shape class")
+    parser.add_argument("--test-dir", type=Path, help="External test set with SYSU-Shape or flat class folders")
     parser.add_argument("--inception-weights", type=Path)
     parser.add_argument("--overall-noise-seed", type=int, default=1234)
     parser.add_argument("--class-noise-seed", type=int, default=NOISE_SEED)

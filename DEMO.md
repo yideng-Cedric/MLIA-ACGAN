@@ -38,17 +38,29 @@ python train.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.p
 
 ## Evaluate on your own test set
 
-Put the photos directly inside five class folders under the test directory.
-Provide at least two images per class. Supported formats are JPEG, PNG,
-BMP, and WebP.
+Use the same layout as the original SYSU-Shape dataset. Each class can
+have an `images/` folder and an `annotations/` folder with matching `.mat`
+files. Provide at least two images per class.
 
 ```text
 test_set/
   airplane/
+    images/
+      example.jpg
+    annotations/
+      example.mat
   bicycle/
+    images/
+    annotations/
   boat/
+    images/
+    annotations/
   car/
+    images/
+    annotations/
   motorbike/
+    images/
+    annotations/
 ```
 
 ```bash
@@ -58,10 +70,11 @@ python evaluate.py runs/discriminator/seed2026/auxiliary/model_12000.pt --test-d
 The evaluator uses these photos as the real reference for FID and KID and
 writes overall and per-class metrics to `scores.csv`, with details in
 `metrics.json`. It fits the independent class-agreement probe on the
-bundled SYSU-Shape training split. It converts external photos to RGB and
-resizes them to 64×64. For comparison to the report's object-crop results,
-supply photos already cropped around the object. Scores also depend on
-the reference set and its size.
+bundled SYSU-Shape training split. The final AC-GAN uses the same object
+crop and 64×64 resize as the report when a matching `.mat` file is present.
+For photos without annotations, the evaluator resizes the full photo. You
+can also put photos directly inside each class folder. The report records
+how many reference images were cropped or resized as full photos.
 
 Omit `--test-dir` to evaluate the bundled validation split. Use
 `--data-dir` to point to a relocated copy of the bundled SYSU-Shape dataset.

@@ -24,8 +24,12 @@ IMAGE_SIZE = 64
 SIZE_Z = 100
 
 
+def crop_annotation(path):
+    return path.parent.parent / "annotations" / f"{path.stem}.mat"
+
+
 def crop_box(path, width, height):
-    annotation = path.parent.parent / "annotations" / f"{path.stem}.mat"
+    annotation = crop_annotation(path)
     objects = np.atleast_1d(loadmat(annotation, squeeze_me=True, struct_as_record=False)["object"])
     x, y = [], []
     for obj in objects:
