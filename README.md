@@ -56,7 +56,7 @@ The original model reconstructs the paper appendix architecture for this dataset
 - [Three generation modes and 30 sample images](results/generation/) · [metrics](results/generation/metrics.json)
 - [Discriminator ablation](results/discriminator/comparison_crop64_hflip0.25_seed2026_step12000.png) · [overall and per-class scores](results/discriminator/scores.csv)
 
-The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. Full local checkpoints, samples, and logs are in the Git-ignored `runs/` directory.
+The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. The repository includes six final checkpoints under `runs/` for the live demo, generation modes, and report comparisons. Intermediate checkpoints, training logs, and generated outputs stay local.
 
 Run `python plot_results.py` to regenerate the paper figure from the saved seed-2026 matched scores, or `python plot_results.py --per-class` for a five-class FID, KID, and IS comparison. The plain and improved models both trained for 12,000 updates on the same 64×64 crops. Overall FID, KID, and IS use 512 generated images per model and 307 validation photos as the reference for FID and KID. Class hit rate is balanced across the five classes, with 256 generated images per class. To plot newly evaluated checkpoints, pass the new scores CSV as an argument.
 
@@ -80,20 +80,13 @@ There are two ways to generate without specifying a class at the command line.
 
 ### Local (Windows PowerShell)
 
-1. From the repository root, activate your Python environment and install a PyTorch build for your hardware. Install the requirements once and set the CUDA variable in each training shell.
+1. From the repository root, activate your Python environment and install a PyTorch build for your hardware. Install the requirements once.
 
    ```powershell
    python -m pip install -r requirements.txt
-   $env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
    ```
 
-2. Train the live-demo model if its checkpoint is missing.
-
-   ```powershell
-   python train.py --framing crop64 --no-cbn --discriminator auxiliary --seed 2026 --steps 12000 --horizontal-flip-prob 0.25 --deterministic --output runs/discriminator/seed2026/auxiliary
-   ```
-
-3. Generate the five-class demo and open the figure. If the checkpoint is stored elsewhere, pass `--checkpoint "PATH_TO_MODEL.pt"`. Use `--data-dir PATH` if you moved the dataset.
+2. Generate the five-class demo from the included checkpoint and open the figure. Use `--data-dir PATH` if you moved the dataset.
 
    ```powershell
    python demo.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
@@ -102,29 +95,24 @@ There are two ways to generate without specifying a class at the command line.
 
    To show a single class, run `python demo.py --class-name bicycle --seed 17` and open `runs/demo/bicycle/real_vs_generated.png`. Valid classes are `airplane`, `bicycle`, `boat`, `car`, and `motorbike`. Change `--seed` to draw new samples.
 
-4. To reproduce the earlier CBN-on comparison, train each model only if its checkpoint is missing. The separate `1.5` evaluation reproduces the earlier CBN-on truncation setting.
+3. Evaluate the earlier CBN-on comparison from the included checkpoints. The separate `1.5` evaluation reproduces the earlier CBN-on truncation setting.
 
    ```powershell
-   python train.py --framing crop64 --seed 2026 --steps 12000 --horizontal-flip-prob 0.25 --deterministic --output runs/current
-   python train.py --framing crop64 --seed 2026 --steps 12000 --plain-acgan --deterministic --output runs/plain_acgan
    python evaluate.py runs/plain_acgan/model_12000.pt runs/current/model_12000.pt --output runs/evaluation
    python evaluate.py runs/current/model_12000.pt --truncation 1.5 --output runs/evaluation_truncated
    ```
 
-5. Generate ten images with random-class AC-GAN or the separately trained unconditional GAN. Both use standard Gaussian noise for this workflow. These commands reproduce the sampling settings of the report's original generation-mode comparison.
+4. Generate ten images with random-class AC-GAN or the separately trained unconditional GAN. Both use standard Gaussian noise for this workflow. These commands reproduce the sampling settings of the report's original generation-mode comparison.
 
    ```powershell
    # Random-class AC-GAN
    python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
-   python train.py --framing crop64 --unconditional --seed 2026 --steps 12000 --deterministic --output runs/unconditional
    python train.py --checkpoint runs/unconditional/model_12000.pt --output runs/demo/unconditional
    ```
 
-   Skip unconditional training if `runs/unconditional/model_12000.pt` already exists. For the conditional versus unconditional metrics, pass the conditional checkpoint first to `evaluate.py`.
-
-6. Export the three-way comparison using both trained checkpoints.
+5. Export the three-way comparison using both trained checkpoints.
 
    ```powershell
    python compare_generation.py
@@ -134,25 +122,25 @@ There are two ways to generate without specifying a class at the command line.
 
 ### Discriminator ablation (PowerShell)
 
-Train the three variants from scratch with the same CBN-off generator, seed,
+To retrain the three variants, use a fresh run directory and keep the CBN-off generator, seed,
 64×64 crops, 4-pixel translation, 25% horizontal flip, and EMA.
 `auxiliary` keeps the AC-GAN classifier. `image-only` removes the auxiliary
 head. `class-conditional` gives the image and label to a real/fake discriminator.
 
 ```powershell
 $env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
-$run = 'runs/discriminator/seed2026'
+$run = 'runs/discriminator_retrain/seed2026'
 $variants = @('auxiliary', 'image-only', 'class-conditional')
 foreach ($mode in $variants) {
     python train.py --no-cbn --discriminator $mode --framing crop64 --seed 2026 --steps 12000 --horizontal-flip-prob 0.25 --deterministic --output "$run/$mode"
 }
 $checkpoints = $variants | ForEach-Object { "$run/$_/model_12000.pt" }
-python evaluate.py @checkpoints --truncation 1.0 --output results/discriminator
+python evaluate.py @checkpoints --truncation 1.0 --output "$run/evaluation"
 ```
 
 Training uses standard Gaussian noise. Evaluation uses truncation at 1.0
 for all three checkpoints and saves `scores.csv`, per-model `metrics.json`
-files, and a matched-noise grid with real validation photos in `results/discriminator/`. The final checkpoints and training logs are in `runs/discriminator/seed2026/`.
+files, and a matched-noise grid with real validation photos. The original results are in `results/discriminator/` and the included final checkpoints are in `runs/discriminator/seed2026/`.
 
 ### Rivanna (Bash)
 
@@ -178,23 +166,14 @@ files, and a matched-noise grid with real validation photos in `results/discrimi
    export APPTAINERENV_CUBLAS_WORKSPACE_CONFIG=:4096:8
    ```
 
-4. Use the live-demo checkpoint at `runs/discriminator/seed2026/auxiliary/model_12000.pt`. If it is only on your computer, upload it to that path in the `code` directory with Open OnDemand. The `runs/` directory is Git-ignored. If the checkpoint is unavailable, train it in the GPU job.
-
-   ```bash
-   apptainer exec --nv "$image" python -u train.py \
-     --framing crop64 --no-cbn --discriminator auxiliary --seed 2026 --steps 12000 \
-     --horizontal-flip-prob 0.25 --deterministic \
-     --output runs/discriminator/seed2026/auxiliary
-   ```
-
-5. Run the demo in the same shell. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
+4. Run the demo in the same shell using the included checkpoint. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
 
    ```bash
    apptainer exec --nv "$image" python demo.py \
      --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    ```
 
-6. To reproduce the report's original generation modes, use the CBN-on checkpoint from [the local reproduction steps](#local-windows-powershell). The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
+5. To reproduce the report's original generation modes, use the included CBN-on and unconditional checkpoints. The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
 
    ```bash
    # Random-class AC-GAN
@@ -202,8 +181,6 @@ files, and a matched-noise grid with real validation photos in `results/discrimi
      --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
-   apptainer exec --nv "$image" python -u train.py --framing crop64 --unconditional \
-     --seed 2026 --steps 12000 --deterministic --output runs/unconditional
    apptainer exec --nv "$image" python train.py --checkpoint runs/unconditional/model_12000.pt \
      --output runs/demo/unconditional
    ```
