@@ -57,7 +57,7 @@ The original model reconstructs the paper appendix architecture for this dataset
 
 The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. Full local checkpoints, samples, and logs are in the Git-ignored `runs/` directory.
 
-Run `python plot_results.py` to regenerate the paper figure from the saved seed-2026 matched scores. The plain and improved models both trained for 12,000 updates on the same 64×64 crops. Overall FID, KID, and IS use 512 generated images per model and 307 validation photos as the reference for FID and KID. Class hit rate is balanced across the five classes, with 256 generated images per class. To plot newly evaluated checkpoints, pass the new scores CSV as an argument.
+Run `python plot_results.py` to regenerate the paper figure from the saved seed-2026 matched scores, or `python plot_results.py --per-class` for a five-class FID, KID, and IS comparison. The plain and improved models both trained for 12,000 updates on the same 64×64 crops. Overall FID, KID, and IS use 512 generated images per model and 307 validation photos as the reference for FID and KID. Class hit rate is balanced across the five classes, with 256 generated images per class. To plot newly evaluated checkpoints, pass the new scores CSV as an argument.
 
 ## Run the project
 

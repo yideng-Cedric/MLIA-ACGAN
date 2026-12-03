@@ -95,12 +95,80 @@ def render(pairs, labels, outputs):
         plt.close(figure)
 
 
+def render_per_class(path, outputs):
+    if path.suffix.lower() != ".csv":
+        raise ValueError("Per-class plots require a matched scores CSV")
+    with path.open(encoding="utf-8", newline="") as source:
+        rows = list(csv.DictReader(source))
+    classes = ("airplane", "bicycle", "boat", "car", "motorbike")
+    selected = {}
+    for category in classes:
+        for method, flip in (("plain_acgan", 0.0), ("conditional", 0.25)):
+            matches = [row for row in rows if row["category"] == category
+                       and row["method"] == method
+                       and float(row["horizontal_flip_prob"]) == flip
+                       and float(row.get("truncation", 0)) == 0]
+            if len(matches) != 1:
+                raise ValueError(f"{path}: expected one {method} row for {category}")
+            selected[category, method] = matches[0]
+
+    metrics = METRICS[:3]
+    limits = [max(float(row[key]) for row in selected.values()) * 1.22
+              for _, key, _, _, _ in metrics]
+    with plt.rc_context({"font.family": "DejaVu Sans", "font.size": 9,
+                         "axes.edgecolor": "#606060", "axes.linewidth": 0.6,
+                         "pdf.fonttype": 42}):
+        figure, axes = plt.subplots(len(classes), len(metrics), figsize=(7.05, 8.5))
+        figure.subplots_adjust(left=0.13, right=0.98, bottom=0.075, top=0.955,
+                               wspace=0.40, hspace=0.48)
+        for row_index, category in enumerate(classes):
+            for column_index, (title, key, _, _, fmt) in enumerate(metrics):
+                axis = axes[row_index, column_index]
+                values = [float(selected[category, method][key])
+                          for method in ("plain_acgan", "conditional")]
+                axis.bar([0, 1], values, color=COLORS, width=0.56, zorder=2)
+                for position, value in enumerate(values):
+                    axis.annotate(format(value, fmt), (position, value), xytext=(0, 3),
+                                  textcoords="offset points", ha="center", va="bottom",
+                                  fontsize=7.5)
+                if row_index == 0:
+                    axis.set_title(title, fontsize=10, fontweight="bold", pad=8)
+                if column_index == 0:
+                    axis.set_ylabel(category.capitalize(), fontsize=9, fontweight="bold",
+                                    rotation=90, labelpad=9)
+                axis.set_xlim(-0.5, 1.5)
+                axis.set_ylim(0, limits[column_index])
+                axis.set_xticks([])
+                axis.yaxis.set_major_locator(MaxNLocator(nbins=4))
+                axis.tick_params(axis="y", labelsize=7.5, length=2.5, width=0.6, pad=2)
+                axis.grid(axis="y", color="#E1E3E6", linewidth=0.55, zorder=0)
+                axis.spines["top"].set_visible(False)
+                axis.spines["right"].set_visible(False)
+        handles = [Patch(facecolor=color, label=label) for color, label in
+                   zip(COLORS, ("Plain AC-GAN", "Improved AC-GAN"))]
+        figure.legend(handles=handles, loc="lower center", bbox_to_anchor=(0.5, 0.01),
+                      ncol=2, frameon=False, fontsize=9)
+        for output in outputs:
+            output.parent.mkdir(parents=True, exist_ok=True)
+            figure.savefig(output, dpi=400, facecolor="white")
+            print(output)
+        plt.close(figure)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", nargs="*", type=Path, help="Matched scores CSVs or archived metrics JSONs")
     parser.add_argument("--output", type=Path, help="Write a single PNG or PDF instead of both defaults")
+    parser.add_argument("--per-class", action="store_true", help="Plot FID, KID, and IS for each class")
     args = parser.parse_args()
     inputs = args.inputs or [RESULTS / "matched_acgan" / "scores.csv"]
+    if args.per_class:
+        if len(inputs) != 1:
+            parser.error("--per-class requires exactly one matched scores CSV")
+        outputs = [args.output] if args.output else [RESULTS / f"metrics_per_class.{fmt}"
+                                                    for fmt in ("png", "pdf")]
+        render_per_class(inputs[0], outputs)
+        return
     formats = {path.suffix.lower() for path in inputs}
     if formats == {".csv"}:
         labels = ("Plain AC-GAN", "Improved AC-GAN")
