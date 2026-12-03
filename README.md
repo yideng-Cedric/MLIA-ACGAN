@@ -1,16 +1,16 @@
 # SYSU-Shape AC-GAN
 
-## Current method
+## Model and experiment settings
 
 The model generates 64×64 RGB images of airplanes, bicycles, boats, cars, and motorbikes. It keeps the AC-GAN objective. The generator receives 100 noise values and a class label. The discriminator scores both realism and class, and the generator learns to satisfy both tasks.
 
 | Part | Implementation |
 | --- | --- |
 | Data | Crop around the annotated objects with a small margin and resize to 64×64. Use the supplied split of 1,234 training and 307 validation photos. |
-| Generator | Apply conditional BatchNorm at 4×4, 8×8, and 16×16 so the class influences the generator beyond its input. |
+| Generator | Use standard BatchNorm for the live demo. The earlier improved model uses conditional BatchNorm at 4×4, 8×8, and 16×16. |
 | Training augmentation | Apply differentiable translations of up to 4 pixels and horizontal flips with 25% probability to real and generated images seen by the discriminator. |
 | Checkpoint | Use the exponential moving average of generator weights for sampling, with decay 0.999. |
-| Inference | The live demo samples Gaussian noise truncated at ±1.5. This improved class recognition in our experiments and reduced within-class variation. |
+| Inference | The live demo uses truncation at ±1.0. Training and the earlier main comparison use standard Gaussian noise. |
 
 The matched plain AC-GAN baseline uses the same crop, data split, and training budget. It uses standard BatchNorm and trains without augmentation or EMA. Both models train with standard Gaussian noise.
 
@@ -18,7 +18,54 @@ The matched plain AC-GAN baseline uses the same crop, data split, and training b
 
 The standard-noise comparison reports FID, KID, and Inception Score overall and per class, along with an independent classifier's class agreement. It compares 512 generated images with the 307 validation photos overall and uses 256 generated images per class. Inception weights download on first evaluation. Use `--inception-weights PATH` with a local copy and `--data-dir PATH` if your dataset is elsewhere.
 
-In the matched seed-2026 run, the current model reduced KID from 0.1511 to 0.0745 and increased classifier agreement from 27.4% to 77.2% under standard sampling.
+In the matched seed-2026 run, the improved CBN-on model reduced KID from 0.1511 to 0.0745 and increased classifier agreement from 27.4% to 77.2% under standard sampling.
+
+## Parameter reference
+
+The tables cover the 64×64 crop experiments run with [`train.py`](train.py).
+**CLI** settings can be changed in the command. **Code** settings are fixed in
+the current scripts. Each training run writes its settings to `config.json`
+and stores the model configuration in the checkpoint. When loading a checkpoint,
+the scripts use its saved architecture. Training settings apply to new runs.
+
+### Training
+
+| Parameter | Report setting | Where to change it |
+| --- | --- | --- |
+| Training seed and updates | Seed `2026`, `12000` updates for the main comparison and discriminator ablation | **CLI** in [`train.py`](train.py) using `--seed 2026 --steps 12000`. Defaults are `42` and `12000`. |
+| Image preprocessing | `crop64` (default). `full64` resizes the full image. Both use bilinear resizing. | **CLI** `--framing crop64` or `--framing full64`. Crop margin (`10%` of the object box width or height on each side before fitting the crop) and interpolation are **code** in `crop_box()` and `image_tensor()` in [`train.py`](train.py). |
+| Dataset and split | `sysu-shape-dataset/`, with 1,234 training and 307 validation images | **CLI** `--data-dir PATH` changes the dataset location. The split and class order are defined in [`sysu_split.json`](sysu_split.json). |
+| CBN | On for the earlier improved AC-GAN (the default), off for the final demo model and discriminator ablation | **CLI** `--no-cbn` in [`train.py`](train.py) switches to standard BatchNorm while retaining augmentation and EMA. CBN layer placement is **code** in `ConditionalGenerator` in [`train_cbn.py`](train_cbn.py). |
+| Discriminator | `auxiliary` for AC-GAN (default), `image-only` for the no-head ablation, `class-conditional` for cGAN | **CLI** `--discriminator` in [`train.py`](train.py). The variants share the conditional G. D is defined in [`train_cbn.py`](train_cbn.py) and [`ablation_models.py`](ablation_models.py). |
+| Plain and unconditional baselines | Plain AC-GAN keeps the auxiliary head and uses standard BatchNorm without augmentation or EMA. Unconditional GAN uses noise alone. | **CLI** `--plain-acgan` or `--unconditional` in [`train.py`](train.py). |
+| Horizontal flip and translation | `0.25` flip probability (CLI default `0.0`), translation up to `4` pixels in each direction in the improved runs | **CLI** `--horizontal-flip-prob 0.25` and `--no-translation` in [`train.py`](train.py). |
+| Batch size and optimizer | Batch size `32`; Adam for G and D with learning rate `0.0002` and betas `(0.5, 0.999)` | **Code** `BATCH_SIZE` in [`train_cbn.py`](train_cbn.py) and the two Adam calls in `train()` in [`train.py`](train.py). |
+| Resolution and latent dimension | `64×64` RGB; `100`-dimensional Gaussian noise | **Code** `IMAGE_SIZE`, `SIZE_Z` in [`train.py`](train.py) and the matching network layers in [`train_cbn.py`](train_cbn.py). Changing either requires corresponding architecture changes and new weights. |
+| Auxiliary loss and EMA | Class cross-entropy has weight `1` per term in AC-GAN. EMA decay `0.999`, with BatchNorm recalibrated over `32` batches of `32` before saving EMA weights. | **Code** loss terms and calibration calls in `train()` in [`train.py`](train.py); `EMA_DECAY` and the conditional calibration routine in [`train_cbn.py`](train_cbn.py). |
+| Determinism and output | Deterministic kernels for the seed-2026 runs. Checkpoints at steps `4000`, `8000`, and `12000`. | **CLI** `--deterministic` and `--output PATH` in [`train.py`](train.py). The `4000`-step save interval is **code** in `train()`. Use the CUDA environment settings shown in the commands below. |
+
+### Inference and evaluation
+
+| Parameter | Default or report setting | Where to change it |
+| --- | --- | --- |
+| Checkpoint | Demo defaults to `runs/discriminator/seed2026/auxiliary/model_12000.pt` | **CLI** `--checkpoint PATH` in [`demo.py`](demo.py) or [`train.py`](train.py) for generation. Pass checkpoint paths as positional arguments to [`evaluate.py`](evaluate.py). The loader chooses EMA weights when available. |
+| Truncation | `1.0` for the live demo and discriminator ablation; `0.0` for the earlier main comparison; `1.5` for the earlier truncation experiment | **CLI** `--truncation` in [`demo.py`](demo.py), [`train.py`](train.py) with `--checkpoint`, or [`evaluate.py`](evaluate.py) for a conditional model. Demo defaults to `1.0`; the other two default to `0.0` (standard Gaussian). This is a sampling setting. |
+| Class and demo seed | All five classes by default, two images per class; demo noise seed `62077` | **CLI** `--class-name bicycle`, `--seed SEED`, and `--output PATH` in [`demo.py`](demo.py). Use `--random-class --seed SEED` with `train.py --checkpoint` to let the script draw labels. |
+| Evaluation samples and noise | `512` generated images overall, `256` per class; evaluation noise seeds `1234` overall and `56017` per class | **Code** `N_OVERALL` and `N_CLASS` in [`evaluate.py`](evaluate.py). **CLI** `--overall-noise-seed` and `--class-noise-seed` in the same script. |
+| Metric and classifier settings | KID uses `100` subsets, up to `64` samples overall or `32` per class; IS uses `10` splits. Class hit rate uses balanced logistic regression on frozen Inception v3 features. | **Code** `metrics()` and `evaluate()` in [`evaluate.py`](evaluate.py). **CLI** `--inception-weights PATH` selects a local copy of the Inception weights. |
+| Three-mode comparison | Standard Gaussian noise, noise seed `1234`, random label seed `2026`, per-class noise seed `56017` | **Code** `NOISE_SEED`, `LABEL_SEED`, and `EXAMPLE_SEED` in [`compare_generation.py`](compare_generation.py). **CLI** `--conditional PATH`, `--unconditional PATH`, and `--output PATH` select its checkpoints and output directory. |
+| Real reference and outputs | Bundled validation split by default; external SYSU-Shape test sets work through `--test-dir` | **CLI** `--test-dir PATH` and `--output PATH` in [`evaluate.py`](evaluate.py). Matching `.mat` annotations enable the model's `crop64` preprocessing. See [test set layout](DEMO.md#evaluate-on-your-own-test-set). |
+
+For the archived 64×64 full-image runs, [`train_cbn.py`](train_cbn.py)
+takes `--variant`, `--seed`, and `--steps`. The separate 128×128 implementation
+uses `CONFIG` in [`main.py`](main.py), with CLI overrides including
+`--architecture`, `--image-size`, `--batch-size`, `--epochs`, and `--g-loss`.
+
+## Three-seed component and sampling studies
+
+[Experiment settings, results, and reproduction commands](experiments/README.md) cover the CBN, translation, and raw/EMA ablations, the five-threshold truncation sweep, the six resize configurations, and seven BatchNorm recalibration schedules. The saved results include per-run metrics, per-class scores, and three-seed means and standard deviations. [Report additions](experiments/report_additions.tex) provide the methods, results, and Youngwoong Kim's contribution statement.
+
+Use `--no-cbn` or `--no-translation` with `train.py` for the component controls. Use `evaluate.py --compare-ema` to compare raw and EMA weights from the same conditional checkpoint with matched noise and BatchNorm recalibration. These options also work with the discriminator variants and external test-set evaluation.
 
 ## Reproduce the earlier 64px full-image experiments
 
@@ -54,14 +101,25 @@ The original model reconstructs the paper appendix architecture for this dataset
 - [Matched plain vs improved AC-GAN](results/matched_acgan/comparison.png) and [overall and per-class metrics](results/matched_acgan/scores.csv)
 - Paper figure for the matched run [PNG](results/metrics_comparison.png) · [PDF](results/metrics_comparison.pdf)
 - [Three generation modes and 30 sample images](results/generation/) · [metrics](results/generation/metrics.json)
+- [Discriminator ablation](results/discriminator/comparison_crop64_hflip0.25_seed2026_step12000.png) · [overall and per-class scores](results/discriminator/scores.csv)
 
-The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. Full local checkpoints, samples, and logs are in the Git-ignored `runs/` directory.
+The seed-42 and seed-123 grids show the archived 6,000-step full-image baseline and the 12,000-step CBN run. The repository includes six final checkpoints under `runs/` for the live demo, generation modes, and report comparisons. Intermediate checkpoints, training logs, and generated outputs stay local.
 
-Run `python plot_results.py` to regenerate the paper figure from the saved seed-2026 matched scores. The plain and improved models both trained for 12,000 updates on the same 64×64 crops. Overall FID, KID, and IS use 512 generated images per model and 307 validation photos as the reference for FID and KID. Class hit rate is balanced across the five classes, with 256 generated images per class. To plot newly evaluated checkpoints, pass the new scores CSV as an argument.
+Run `python plot_results.py` to regenerate the paper figure from the saved seed-2026 matched scores, or `python plot_results.py --per-class` for a five-class FID, KID, and IS comparison. The plain and improved models both trained for 12,000 updates on the same 64×64 crops. Overall FID, KID, and IS use 512 generated images per model and 307 validation photos as the reference for FID and KID. Class hit rate is balanced across the five classes, with 256 generated images per class. To plot newly evaluated checkpoints, pass the new scores CSV as an argument.
 
 ## Run the project
 
-Both workflows use the dataset and split included in the repository. The current model saves its checkpoint to `runs/current/model_12000.pt`. The demo shows two held-out photos and two generated images per class. It saves the figure and individual 64×64 samples under `runs/demo/five_classes/`.
+For the live demo, use the **CBN-off AC-GAN with the auxiliary classifier**, trained for
+12,000 updates with seed 2026. The script loads its EMA generator weights from
+`runs/discriminator/seed2026/auxiliary/model_12000.pt` and uses `--truncation 1.0`.
+This checkpoint had the lowest FID (127.05) and KID (0.0474) and the highest class hit
+rate (90.16%) in the [discriminator comparison](results/discriminator/scores.csv).
+See [DEMO.md](DEMO.md) for checkpoint paths and commands to run inference without
+retraining. It covers the live demo, generation without reference photos, and
+evaluation on your own class-labeled test set with `--test-dir`.
+
+Both workflows use the dataset and split in this repository. The earlier CBN-on
+model for the main report comparison is saved at `runs/current/model_12000.pt`.
 
 There are two ways to generate without specifying a class at the command line.
 
@@ -70,56 +128,67 @@ There are two ways to generate without specifying a class at the command line.
 
 ### Local (Windows PowerShell)
 
-1. From the repository root, activate your Python environment and install a PyTorch build for your hardware. Install the requirements once and set the CUDA variable in each training shell.
+1. From the repository root, activate your Python environment and install a PyTorch build for your hardware. Install the requirements once.
 
    ```powershell
    python -m pip install -r requirements.txt
-   $env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
    ```
 
-2. Train the current model from scratch. If you already have its checkpoint, skip to step 3.
+2. Generate the five-class demo from the included checkpoint and open the figure. Use `--data-dir PATH` if you moved the dataset.
 
    ```powershell
-   python train.py --framing crop64 --seed 2026 --steps 12000 --horizontal-flip-prob 0.25 --deterministic --output runs/current
-   ```
-
-3. Generate the five-class demo and open the figure. If the checkpoint is stored elsewhere, pass `--checkpoint "PATH_TO_MODEL.pt"`. Use `--data-dir PATH` if you moved the dataset.
-
-   ```powershell
-   python demo.py
+   python demo.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    Invoke-Item 'runs/demo/five_classes/real_vs_generated.png'
    ```
 
    To show a single class, run `python demo.py --class-name bicycle --seed 17` and open `runs/demo/bicycle/real_vs_generated.png`. Valid classes are `airplane`, `bicycle`, `boat`, `car`, and `motorbike`. Change `--seed` to draw new samples.
 
-4. For the matched baseline and metric comparison, run the commands below. If `runs/plain_acgan/model_12000.pt` already exists, skip baseline training. Set `--truncation 1.5` on a separate evaluation to measure the demo's sampling setting.
+3. Evaluate the earlier CBN-on comparison from the included checkpoints. The separate `1.5` evaluation reproduces the earlier CBN-on truncation setting.
 
    ```powershell
-   python train.py --framing crop64 --seed 2026 --steps 12000 --plain-acgan --deterministic --output runs/plain_acgan
    python evaluate.py runs/plain_acgan/model_12000.pt runs/current/model_12000.pt --output runs/evaluation
    python evaluate.py runs/current/model_12000.pt --truncation 1.5 --output runs/evaluation_truncated
    ```
 
-5. Generate ten images with random-class AC-GAN or the separately trained unconditional GAN. Both use standard Gaussian noise for this workflow. You can pass `--truncation 1.5` to random-class AC-GAN to use the live demo's noise distribution.
+4. Generate ten images with random-class AC-GAN or the separately trained unconditional GAN. Both use standard Gaussian noise for this workflow. These commands reproduce the sampling settings of the report's original generation-mode comparison.
 
    ```powershell
    # Random-class AC-GAN
    python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
-   python train.py --framing crop64 --unconditional --seed 2026 --steps 12000 --deterministic --output runs/unconditional
    python train.py --checkpoint runs/unconditional/model_12000.pt --output runs/demo/unconditional
    ```
 
-   Skip unconditional training if `runs/unconditional/model_12000.pt` already exists. For the conditional versus unconditional metrics, pass the conditional checkpoint first to `evaluate.py`.
-
-6. Export the three-way comparison using both trained checkpoints.
+5. Export the three-way comparison using both trained checkpoints.
 
    ```powershell
    python compare_generation.py
    ```
 
    [Results](results/generation/) include 10 PNGs per mode, a [comparison figure](results/generation/comparison.png), and [metrics.json](results/generation/metrics.json). The four metrics are FID, KID, Inception Score, and balanced class agreement. Class agreement is `null` for the noise-only GAN because it has no target labels. Classifier-predicted category counts are reported for all three modes. The metrics use 512 generated samples per mode, and specified-class generation also has per-class results.
+
+### Discriminator ablation (PowerShell)
+
+To retrain the three variants, use a fresh run directory and keep the CBN-off generator, seed,
+64×64 crops, 4-pixel translation, 25% horizontal flip, and EMA.
+`auxiliary` keeps the AC-GAN classifier. `image-only` removes the auxiliary
+head. `class-conditional` gives the image and label to a real/fake discriminator.
+
+```powershell
+$env:CUBLAS_WORKSPACE_CONFIG = ':4096:8'
+$run = 'runs/discriminator_retrain/seed2026'
+$variants = @('auxiliary', 'image-only', 'class-conditional')
+foreach ($mode in $variants) {
+    python train.py --no-cbn --discriminator $mode --framing crop64 --seed 2026 --steps 12000 --horizontal-flip-prob 0.25 --deterministic --output "$run/$mode"
+}
+$checkpoints = $variants | ForEach-Object { "$run/$_/model_12000.pt" }
+python evaluate.py @checkpoints --truncation 1.0 --output "$run/evaluation"
+```
+
+Training uses standard Gaussian noise. Evaluation uses truncation at 1.0
+for all three checkpoints and saves `scores.csv`, per-model `metrics.json`
+files, and a matched-noise grid with real validation photos. The original results are in `results/discriminator/` and the included final checkpoints are in `runs/discriminator/seed2026/`.
 
 ### Rivanna (Bash)
 
@@ -145,22 +214,14 @@ There are two ways to generate without specifying a class at the command line.
    export APPTAINERENV_CUBLAS_WORKSPACE_CONFIG=:4096:8
    ```
 
-4. Train the current model for 12,000 updates. If the trained checkpoint already exists, skip to step 5.
+4. Run the demo in the same shell using the included checkpoint. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
 
    ```bash
-   apptainer exec --nv "$image" python -u train.py \
-     --framing crop64 --seed 2026 --steps 12000 \
-     --horizontal-flip-prob 0.25 --deterministic \
-     --output runs/current
+   apptainer exec --nv "$image" python demo.py \
+     --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    ```
 
-5. Run the demo in the same shell. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
-
-   ```bash
-   apptainer exec --nv "$image" python demo.py --checkpoint runs/current/model_12000.pt
-   ```
-
-6. Generate ten images per option in the same shell. The PNGs are saved in `runs/demo/random_class/` and `runs/demo/unconditional/`.
+5. To reproduce the report's original generation modes, use the included CBN-on and unconditional checkpoints. The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
 
    ```bash
    # Random-class AC-GAN
@@ -168,8 +229,6 @@ There are two ways to generate without specifying a class at the command line.
      --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
-   apptainer exec --nv "$image" python -u train.py --framing crop64 --unconditional \
-     --seed 2026 --steps 12000 --deterministic --output runs/unconditional
    apptainer exec --nv "$image" python train.py --checkpoint runs/unconditional/model_12000.pt \
      --output runs/demo/unconditional
    ```

@@ -1,0 +1,32 @@
+{
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "steps": 24000,
+  "checkpoints": [
+    12000,
+    24000
+  ],
+  "truncations": [
+    0,
+    1.5
+  ],
+  "references": [
+    "stretch",
+    "pad"
+  ],
+  "groups": [
+    "stretch_bilinear",
+    "stretch_bicubic",
+    "stretch_lanczos",
+    "pad_bilinear",
+    "pad_bicubic",
+    "pad_lanczos"
+  ],
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "host_weights": "inception.pth",
+  "host_output": "/mnt/output"
+}

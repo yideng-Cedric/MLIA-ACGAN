@@ -1,0 +1,52 @@
+{
+  "base_commit": "d233601f66a8b675fb94ea8d4be9d81382aa226d",
+  "seeds": [
+    42,
+    123,
+    2026
+  ],
+  "steps": 24000,
+  "truncations": [
+    0,
+    1.5
+  ],
+  "references": [
+    "stretch",
+    "pad"
+  ],
+  "pad_color": [
+    0,
+    0,
+    0
+  ],
+  "groups": [
+    "stretch_bilinear",
+    "stretch_bicubic",
+    "stretch_lanczos",
+    "pad_bilinear",
+    "pad_bicubic",
+    "pad_lanczos"
+  ],
+  "overall_noise_seed": 1234,
+  "class_noise_seed": 56017,
+  "code_sha256": {
+    "train.py": "59bc3536d6b907ab0d5c4af9962cd8ecf0fca4588cb4247825cdbcd68c948fea",
+    "evaluate_cbn.py": "e4bc3874e4bec3c758aaae08742824c29498c2666514f124774831d599c4e650",
+    "evaluate.py": "c314db1c2448c161e8d51667ae24994f2ad4cd48eb474d876ea8af9a2eb0c5fb",
+    "train_cbn.py": "955207f9d857a1e710ca1ce493f9f1422d7abb720ded093fa57d404f243b7005",
+    "sysu_split.json": "7a071acb6ccfa613ce738510bd0862061c8c7a6ac533a0737d93e594efd05621",
+    "acgan.py": "681835d20da6f0de31aba4c3d748fd9616bd167c015958b8ba80f17e1895baa3"
+  },
+  "source_archive": "resize_results(1).zip",
+  "checkpoints": [
+    12000,
+    24000
+  ],
+  "completion": {
+    "complete": true,
+    "expected_rows": 864,
+    "actual_rows": 864,
+    "missing_conditions": [],
+    "finished_training_tasks": 18
+  }
+}

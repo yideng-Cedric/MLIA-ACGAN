@@ -14,6 +14,7 @@ from torch.nn import functional as F
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader
 
+from ablation_models import make_ablation_models
 from train_cbn import (BATCH_SIZE, DATA_DIR, EMA_DECAY, calibrate_batch_norm, dcgan,
                        load_split, models, pixels, translate)
 
@@ -23,8 +24,12 @@ IMAGE_SIZE = 64
 SIZE_Z = 100
 
 
+def crop_annotation(path):
+    return path.parent.parent / "annotations" / f"{path.stem}.mat"
+
+
 def crop_box(path, width, height):
-    annotation = path.parent.parent / "annotations" / f"{path.stem}.mat"
+    annotation = crop_annotation(path)
     objects = np.atleast_1d(loadmat(annotation, squeeze_me=True, struct_as_record=False)["object"])
     x, y = [], []
     for obj in objects:
@@ -54,10 +59,13 @@ def image_tensor(path, framing):
     return torch.from_numpy(rgb).permute(2, 0, 1)
 
 
-def make_models(n_classes, conditional, use_cbn):
-    if conditional:
+def make_models(n_classes, conditional, use_cbn, discriminator_mode="auxiliary"):
+    if not conditional:
+        return dcgan()
+    if discriminator_mode == "auxiliary":
         return models(n_classes, conditional_batch_norm=use_cbn)
-    return dcgan()
+    return make_ablation_models(n_classes, conditional_batch_norm=use_cbn,
+                                condition_discriminator=discriminator_mode == "class-conditional")
 
 
 @torch.inference_mode()
@@ -135,7 +143,8 @@ def save_samples(generator, conditional, classes, device, output, class_name=Non
         Image.fromarray(rgb.permute(1, 2, 0).numpy()).save(output / f"{name}.png")
 
 
-def train(split, framing, conditional, seed, steps, device, output, horizontal_flip_prob=0.0, plain_acgan=False, *, no_cbn=False, no_translation=False):
+def train(split, framing, conditional, seed, steps, device, output, horizontal_flip_prob=0.0,
+          plain_acgan=False, *, no_cbn=False, no_translation=False, discriminator_mode="auxiliary"):
     classes = split["classes"]
     torch.manual_seed(seed)
     images = torch.stack([image_tensor(path, framing) for path, _ in split["train"]])
@@ -148,8 +157,13 @@ def train(split, framing, conditional, seed, steps, device, output, horizontal_f
     loader = DataLoader(rows, batch_size=BATCH_SIZE, shuffle=True, drop_last=True,
                         generator=torch.Generator().manual_seed(seed))
     use_cbn = conditional and not plain_acgan and not no_cbn
+    if not conditional:
+        discriminator_mode = "image-only"
+    use_auxiliary_head = discriminator_mode == "auxiliary"
     translation_max_px = 0 if plain_acgan or no_translation else 4
-    g, d = [module.to(device) for module in make_models(len(classes), conditional, use_cbn)]
+    g, d = [module.to(device) for module in make_models(
+        len(classes), conditional, use_cbn, discriminator_mode
+    )]
     ema = None
     if not plain_acgan:
         ema = AveragedModel(g, multi_avg_fn=get_ema_multi_avg_fn(EMA_DECAY))
@@ -164,20 +178,23 @@ def train(split, framing, conditional, seed, steps, device, output, horizontal_f
                   size_width_height=(IMAGE_SIZE, IMAGE_SIZE), batch_size=BATCH_SIZE,
                   translation_max_px=translation_max_px, horizontal_flip_prob=horizontal_flip_prob,
                   conditional_batch_norm=use_cbn, plain_acgan=plain_acgan, adam_lr=0.0002,
+                  discriminator_mode=discriminator_mode,
                   deterministic=torch.are_deterministic_algorithms_enabled())
     if ema is not None:
         config.update(ema_decay=EMA_DECAY, ema_bn_batches=32)
     output.mkdir(parents=True)
     (output / "config.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
 
-    def discriminate(rgb):
+    def discriminate(rgb, labels):
         if horizontal_flip_prob:
             flip = torch.rand(len(rgb), 1, 1, 1, device=device, generator=flip_rng) < horizontal_flip_prob
             rgb = torch.where(flip, rgb.flip(-1), rgb)
         if translation_max_px:
             rgb = translate(rgb, translation_max_px, aug_rng)
+        if discriminator_mode == "class-conditional":
+            return d(rgb, *labels), None
         result = d(rgb)
-        return result if conditional else (result, None)
+        return result if use_auxiliary_head else (result, None)
 
     batches = iter(loader)
     with (output / "training.csv").open("w", newline="") as log:
@@ -192,10 +209,10 @@ def train(split, framing, conditional, seed, steps, device, output, horizontal_f
             fake = g(z, *labels)
 
             opt_d.zero_grad(set_to_none=True)
-            real_src, real_cls = discriminate(rgb)
-            fake_src, fake_cls = discriminate(fake.detach())
+            real_src, real_cls = discriminate(rgb, labels)
+            fake_src, fake_cls = discriminate(fake.detach(), labels)
             d_loss = F.softplus(-real_src).mean() + F.softplus(fake_src).mean()
-            if conditional:
+            if use_auxiliary_head:
                 (target,) = labels
                 d_loss = d_loss + (F.cross_entropy(real_cls, target) + F.cross_entropy(fake_cls, target))
             d_loss.backward()
@@ -203,9 +220,9 @@ def train(split, framing, conditional, seed, steps, device, output, horizontal_f
 
             d.requires_grad_(False)
             opt_g.zero_grad(set_to_none=True)
-            fake_src, fake_cls = discriminate(fake)
+            fake_src, fake_cls = discriminate(fake, labels)
             g_loss = F.softplus(-fake_src).mean()
-            if conditional:
+            if use_auxiliary_head:
                 g_loss = g_loss + F.cross_entropy(fake_cls, target)
             g_loss.backward()
             opt_g.step()
@@ -215,7 +232,7 @@ def train(split, framing, conditional, seed, steps, device, output, horizontal_f
             writer.writerow([step, d_loss.item(), g_loss.item()])
             if step == 1 or step % 250 == 0:
                 log.flush()
-                print(f"{framing} conditional={conditional} seed={seed} step {step}/{steps}", flush=True)
+                print(f"{framing} D={discriminator_mode} seed={seed} step {step}/{steps}", flush=True)
 
             if step % 4000 == 0 or step == steps:
                 checkpoint = dict(config=config, classes=classes, step=step, generator=g.state_dict(),
@@ -239,9 +256,12 @@ def main():
     parser.add_argument("--unconditional", action="store_true")
     parser.add_argument("--plain-acgan", action="store_true",
                         help="Use standard BatchNorm and train without augmentation or EMA")
-    parser.add_argument("--no-cbn", action="store_true", help="Use standard BatchNorm in the conditional generator")
+    parser.add_argument("--no-cbn", action="store_true",
+                        help="Use standard BatchNorm in the conditional generator")
+    parser.add_argument("--discriminator", choices=("auxiliary", "image-only", "class-conditional"),
+                        default="auxiliary", help="Discriminator type for conditional training")
     parser.add_argument("--deterministic", action="store_true", help="Use deterministic PyTorch kernels")
-    parser.add_argument("--no-translation", action="store_true", help="Skip translation before D")
+    parser.add_argument("--no-translation", action="store_true", help="Skip translation before the discriminator")
     parser.add_argument("--steps", type=int, default=12000)
     parser.add_argument("--seed", type=int, default=42, help="Seed for training or random-class sampling")
     parser.add_argument("--horizontal-flip-prob", type=float, default=0.0,
@@ -260,12 +280,14 @@ def main():
         parser.error("--horizontal-flip-prob must be between 0 and 1")
     if args.plain_acgan and (args.unconditional or args.horizontal_flip_prob):
         parser.error("--plain-acgan requires conditional training without horizontal flips")
+    if (args.no_cbn or args.discriminator != "auxiliary") and (
+        args.unconditional or args.plain_acgan or args.checkpoint
+    ):
+        parser.error("--no-cbn and custom discriminators require augmented conditional training")
     if not math.isfinite(args.truncation) or args.truncation < 0 or (args.truncation and not args.checkpoint):
         parser.error("--truncation requires a nonnegative finite value and a checkpoint")
     if (args.class_name or args.random_class) and not args.checkpoint:
         parser.error("--class-name and --random-class require --checkpoint")
-    if args.no_cbn and (args.unconditional or args.plain_acgan or args.checkpoint):
-        parser.error("--no-cbn requires training the augmented conditional model")
     if args.deterministic:
         torch.use_deterministic_algorithms(True)
     torch.set_num_threads(4)
@@ -280,7 +302,9 @@ def main():
         save_samples(generator, conditional, classes, device, args.output, args.class_name, args.truncation,
                      random_class_seed=args.seed if args.random_class else None)
     else:
-        train(load_split(args.data_dir), args.framing, not args.unconditional, args.seed, args.steps, device, args.output, args.horizontal_flip_prob, args.plain_acgan, no_cbn=args.no_cbn, no_translation=args.no_translation)
+        train(load_split(args.data_dir), args.framing, not args.unconditional,
+              args.seed, args.steps, device, args.output, args.horizontal_flip_prob,
+              args.plain_acgan, no_cbn=args.no_cbn, no_translation=args.no_translation, discriminator_mode=args.discriminator)
 
 
 if __name__ == "__main__":
