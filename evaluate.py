@@ -107,19 +107,32 @@ def noise_grid(output, name, classes, real, labels, generated):
     plot_grid(output, name, ["Real", "Generated", "Generated"], rows)
 
 
+def test_rows(test_dir, classes):
+    extensions = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+    rows = []
+    for label, name in enumerate(classes):
+        images = [path for path in sorted((test_dir / name).glob("*"))
+                  if path.is_file() and path.suffix.lower() in extensions]
+        if len(images) < 2:
+            raise ValueError(f"{test_dir / name} must contain at least two test images")
+        rows.extend((path, label) for path in images)
+    return rows
+
+
 def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=1234,
-             class_noise_seed=NOISE_SEED, truncation=0.0):
+             class_noise_seed=NOISE_SEED, truncation=0.0, *, test_dir=None):
     torch.set_num_threads(4)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     split = load_split(data_dir)
     classes = split["classes"]
     train_labels = torch.tensor([label for _, label in split["train"]])
-    val_labels = torch.tensor([label for _, label in split["validation"]])
+    real_rows = test_rows(test_dir, classes) if test_dir is not None else split["validation"]
+    val_labels = torch.tensor([label for _, label in real_rows])
     extractor = FeatureExtractorInceptionV3(
         "inception-v3-compat", ["2048", "logits_unbiased"],
         feature_extractor_weights_path=weights_path,
     ).to(device).eval()
-    # Use the held-out class frequencies for overall conditional metrics.
+    # Use the reference class frequencies for overall conditional metrics.
     label_index = (torch.arange(N_OVERALL) * len(val_labels)) // N_OVERALL
     metric_labels = val_labels[label_index]
     metric_labels = metric_labels[torch.randperm(N_OVERALL, generator=torch.Generator().manual_seed(42))]
@@ -160,7 +173,8 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
         folder.mkdir(parents=True, exist_ok=True)
         if framing not in cached:
             train_images = torch.stack([image_tensor(path, framing) for path, _ in split["train"]])
-            real = torch.stack([image_tensor(path, framing) for path, _ in split["validation"]])
+            reference_framing = "full64" if test_dir is not None else framing
+            real = torch.stack([image_tensor(path, reference_framing) for path, _ in real_rows])
             train_features, _ = features(extractor, train_images, device)
             val_features, _ = features(extractor, real, device)
             classifier = LogisticRegression(class_weight="balanced", max_iter=1000)
@@ -179,8 +193,10 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
                       method=method, horizontal_flip_prob=flip_prob, truncation=latent_limit,
                       checkpoint=str(checkpoint),
                       overall_noise_seed=overall_noise_seed, class_noise_seed=class_noise_seed,
-                      classes=classes, overall=metrics(val_features, fake_features, logits, 64),
+                      classes=classes, overall=metrics(val_features, fake_features, logits, min(64, len(real))),
                       classifier_on_real=agreement(val_pred, val_labels.numpy(), classes))
+        if test_dir is not None:
+            report["test_dir"] = str(test_dir)
         if conditional:
             fresh_images = sample(generator, target, device, shared_noise=True,
                                   noise_seed=class_noise_seed, truncation=latent_limit)
@@ -188,7 +204,7 @@ def evaluate(checkpoints, output, data_dir, weights_path, overall_noise_seed=123
             prediction = classifier.predict(normalize(fresh_features).numpy())
             report["per_class"] = {
                 name: metrics(val_features[val_labels == c], fresh_features[target == c],
-                              fresh_logits[target == c], 32)
+                              fresh_logits[target == c], min(32, int((val_labels == c).sum())))
                 for c, name in enumerate(classes)
             }
             report["classifier_on_generated"] = agreement(prediction, target.numpy(), classes)
@@ -309,7 +325,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checkpoints", nargs="+", type=Path)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--data-dir", type=Path, default=DATA_DIR, help="SYSU-Shape root for the fixed split")
+    parser.add_argument("--test-dir", type=Path, help="External test images in one folder per SYSU-Shape class")
     parser.add_argument("--inception-weights", type=Path)
     parser.add_argument("--overall-noise-seed", type=int, default=1234)
     parser.add_argument("--class-noise-seed", type=int, default=NOISE_SEED)
@@ -320,7 +337,7 @@ def main():
         parser.error("--truncation must be finite and nonnegative")
     with threadpool_limits(limits=4):
         evaluate(args.checkpoints, args.output, args.data_dir, args.inception_weights,
-                 args.overall_noise_seed, args.class_noise_seed, args.truncation)
+                 args.overall_noise_seed, args.class_noise_seed, args.truncation, test_dir=args.test_dir)
 
 
 if __name__ == "__main__":

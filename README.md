@@ -67,8 +67,9 @@ For the live demo, use the **CBN-off AC-GAN with the auxiliary classifier**, tra
 `runs/discriminator/seed2026/auxiliary/model_12000.pt` and uses `--truncation 1.0`.
 This checkpoint had the lowest FID (127.05) and KID (0.0474) and the highest class hit
 rate (90.16%) in the [discriminator comparison](results/discriminator/scores.csv).
-The [demo quick start](DEMO.md) shows how to generate two images per class
-alongside two real photos.
+See [DEMO.md](DEMO.md) for checkpoint paths and commands to run inference without
+retraining. It covers the live demo, generation without reference photos, and
+evaluation on your own class-labeled test set with `--test-dir`.
 
 Both workflows use the dataset and split in this repository. The earlier CBN-on
 model for the main report comparison is saved at `runs/current/model_12000.pt`.
