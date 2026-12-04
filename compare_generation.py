@@ -115,12 +115,16 @@ def compare(conditional_path, unconditional_path, output, data_dir, weights_path
             "predicted_class_coverage": sum(count > 0 for count in counts.values()),
         }
         report["modes"][name] = row
-        print(f"{name}: FID {row['frechet_inception_distance']:.2f}, "
-              f"KID {row['kernel_inception_distance_mean']:.4f}", flush=True)
 
     report["modes"]["conditional"]["per_class"] = per_class
     report["modes"]["conditional"]["class_agreement"] = agreement(
         class_prediction, case_labels.numpy(), classes)
+    for name, row in report["modes"].items():
+        agree = row["class_agreement"]
+        hit = "n/a" if agree is None else f"{100 * agree['balanced_accuracy']:.2f}%"
+        print(f"{name}: FID {row['frechet_inception_distance']:.2f}, "
+              f"KID {row['kernel_inception_distance_mean']:.4f}, "
+              f"IS {row['inception_score_mean']:.2f}, hit rate {hit}", flush=True)
     named_examples = [f"{name}_{i + 1:02}.png" for name in classes for i in range(2)]
     specified_examples = class_images.unflatten(0, (len(classes), N_CLASS))[:, :2].flatten(0, 1)
     examples = (specified_examples, sets[1][1][:10], sets[2][1][:10])

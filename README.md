@@ -224,6 +224,7 @@ files, and a matched-noise grid with real validation photos. The original result
    module load apptainer pytorch/2.9.0
    image="$CONTAINERDIR/pytorch-2.9.0.sif"
    export APPTAINERENV_CUBLAS_WORKSPACE_CONFIG=:4096:8
+   apptainer exec "$image" python -m pip install --user --no-deps torch-fidelity==0.4.0
    ```
 
 4. Run the demo in the same shell using the included checkpoint. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
@@ -233,7 +234,7 @@ files, and a matched-noise grid with real validation photos. The original result
      --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    ```
 
-5. To reproduce the report's original generation modes, use the included CBN-on and unconditional checkpoints. The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
+5. To reproduce the report's original generation modes (not final), use the included CBN-on and unconditional checkpoints. The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
 
    ```bash
    # Random-class AC-GAN
@@ -244,3 +245,22 @@ files, and a matched-noise grid with real validation photos. The original result
    apptainer exec --nv "$image" python train.py --checkpoint runs/unconditional/model_12000.pt \
      --output runs/demo/unconditional
    ```
+   
+6. Reproduce the report's final-model metrics. This writes `metrics.json` with FID, KID, IS, and class hit rate for specified-class, random-class, and noise-only generation. The second command scores the plain AC-GAN and writes `scores.csv`.
+
+   ```bash
+   apptainer exec --nv "$image" python compare_generation.py \
+     --conditional runs/discriminator/seed2026/auxiliary/model_12000.pt \
+     --truncation 1.0 --output runs/final_report/modes
+   apptainer exec --nv "$image" python evaluate.py runs/plain_acgan/model_12000.pt \
+     --truncation 1.0 --output runs/final_report/plain
+   ```
+
+7. Evaluate the final model on your own test set (layout in [DEMO.md](DEMO.md)). The folder must be under `/standard`, `/scratch`, or your home directory so the container can see it. Overall and per-class scores go to `scores.csv`.
+
+   ```bash
+   apptainer exec --nv "$image" python evaluate.py \
+     runs/discriminator/seed2026/auxiliary/model_12000.pt \
+     --test-dir /path/to/test_set --truncation 1.0 --output runs/test_evaluation
+   ```
+
