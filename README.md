@@ -257,42 +257,32 @@ checkpoints at truncation 1.0 and saves the results in `$run/evaluation`.
 4. Run the demo in the same shell using the included checkpoint. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
 
    ```bash
-   apptainer exec --nv "$image" python demo.py \
-     --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
+   apptainer exec --nv "$image" python demo.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    ```
 
-5. Generate 10 PNGs per mode with the saved checkpoints. The random-class and unconditional commands reproduce the original comparison. Step 6 reproduces the final report metrics. Find the PNGs under `/standard/mlia/MLIA-ACGAN/code/runs/demo/` in the subdirectory given by `--output`.
+5. Copy one complete command at a time to generate 10 PNGs per mode with the saved checkpoints. The random-class and unconditional commands reproduce the original comparison. Step 6 reproduces the final report metrics. Find the PNGs under `/standard/mlia/MLIA-ACGAN/code/runs/demo/` in the subdirectory given by `--output`.
 
    ```bash
    # No auxiliary head
-   apptainer exec --nv "$image" python train.py \
-     --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt \
-     --truncation 1.0 --output runs/demo/no_aux
+   apptainer exec --nv "$image" python train.py --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt --truncation 1.0 --output runs/demo/no_aux
 
    # Random-class AC-GAN
-   apptainer exec --nv "$image" python train.py --checkpoint runs/current/model_12000.pt \
-     --random-class --seed 2026 --output runs/demo/random_class
+   apptainer exec --nv "$image" python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
-   apptainer exec --nv "$image" python train.py --checkpoint runs/unconditional/model_12000.pt \
-     --output runs/demo/unconditional
+   apptainer exec --nv "$image" python train.py --checkpoint runs/unconditional/model_12000.pt --output runs/demo/unconditional
    ```
-   
+
 6. Reproduce the report's final-model metrics. This writes `metrics.json` with FID, KID, IS, and class hit rate for specified-class, random-class, and noise-only generation. The second command scores the plain AC-GAN and writes `scores.csv`.
 
    ```bash
-   apptainer exec --nv "$image" python compare_generation.py \
-     --conditional runs/discriminator/seed2026/auxiliary/model_12000.pt \
-     --truncation 1.0 --output runs/final_report/modes
-   apptainer exec --nv "$image" python evaluate.py runs/plain_acgan/model_12000.pt \
-     --truncation 1.0 --output runs/final_report/plain
+   apptainer exec --nv "$image" python compare_generation.py --conditional runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0 --output runs/final_report/modes
+   apptainer exec --nv "$image" python evaluate.py runs/plain_acgan/model_12000.pt --truncation 1.0 --output runs/final_report/plain
    ```
 
 7. Evaluate the final model on your own test set (layout in [DEMO.md](DEMO.md)). The folder must be under `/standard`, `/scratch`, or your home directory so the container can see it. Overall and per-class scores go to `scores.csv`.
 
    ```bash
-   apptainer exec --nv "$image" python evaluate.py \
-     runs/discriminator/seed2026/auxiliary/model_12000.pt \
-     --test-dir /path/to/test_set --truncation 1.0 --output runs/test_evaluation
+   apptainer exec --nv "$image" python evaluate.py runs/discriminator/seed2026/auxiliary/model_12000.pt --test-dir /path/to/test_set --truncation 1.0 --output runs/test_evaluation
    ```
 
