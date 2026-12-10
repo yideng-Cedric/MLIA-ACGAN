@@ -147,22 +147,23 @@ There are two ways to generate without specifying a class at the command line.
    python -m pip install -r requirements.txt
    ```
 
-2. Generate the five-class demo from the included checkpoint and open the figure. Use `--data-dir PATH` if you moved the dataset.
+2. Generate the five-class demo with either checkpoint. Each figure shows two real photos and two generated images per class. Use `--data-dir PATH` if you moved the dataset.
 
    ```powershell
+   # Final AC-GAN
    python demo.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    Invoke-Item 'runs/demo/five_classes/real_vs_generated.png'
+
+   # No auxiliary head
+   python demo.py --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt --truncation 1.0 --output runs/demo/no_aux
+   Invoke-Item 'runs/demo/no_aux/real_vs_generated.png'
    ```
 
    To show a single class, run `python demo.py --class-name bicycle --seed 17` and open `runs/demo/bicycle/real_vs_generated.png`. Valid classes are `airplane`, `bicycle`, `boat`, `car`, and `motorbike`. Change `--seed` to draw new samples.
 
-3. Generate 10 samples per mode with the saved checkpoints. The no-auxiliary-head demo shows two real photos and two generated images per class in `runs/demo/no_aux/real_vs_generated.png`. Its individual samples are in `runs/demo/no_aux/generated/`. Random-class AC-GAN and unconditional GAN use standard Gaussian noise, as in the original generation-mode comparison.
+3. Generate 10 samples per mode with the saved checkpoints. Random-class AC-GAN and unconditional GAN use standard Gaussian noise, as in the original generation-mode comparison.
 
    ```powershell
-   # No auxiliary head
-   python demo.py --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt --truncation 1.0 --output runs/demo/no_aux
-   Invoke-Item 'runs/demo/no_aux/real_vs_generated.png'
-
    # Random-class AC-GAN
    python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
@@ -255,18 +256,19 @@ checkpoints at truncation 1.0 and saves the results in `$run/evaluation`.
    apptainer exec "$image" python -m pip install --user --no-deps torch-fidelity==0.4.0
    ```
 
-4. Run the demo in the same shell using the included checkpoint. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/five_classes/real_vs_generated.png` in the Open OnDemand file browser.
+4. Run either demo in the same shell. In the Open OnDemand file browser, go to `/standard/mlia/MLIA-ACGAN/code/runs/demo/` and open `five_classes/real_vs_generated.png` for the final AC-GAN or `no_aux/real_vs_generated.png` for the model without the auxiliary head.
 
    ```bash
+   # Final AC-GAN
    apptainer exec --nv "$image" python demo.py --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
-   ```
 
-5. Copy one complete command at a time to generate 10 samples per mode with the saved checkpoints. Open `/standard/mlia/MLIA-ACGAN/code/runs/demo/no_aux/real_vs_generated.png` in the Open OnDemand file browser for the no-auxiliary-head comparison with real photos. The random-class and unconditional commands reproduce the original comparison. Step 6 reproduces the final report metrics.
-
-   ```bash
    # No auxiliary head
    apptainer exec --nv "$image" python demo.py --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt --truncation 1.0 --output runs/demo/no_aux
+   ```
 
+5. Copy one complete command at a time to generate 10 samples per mode with the saved checkpoints. The random-class and unconditional commands reproduce the original comparison. Step 6 reproduces the final report metrics.
+
+   ```bash
    # Random-class AC-GAN
    apptainer exec --nv "$image" python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
