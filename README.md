@@ -111,17 +111,28 @@ Run `python plot_results.py` to regenerate the paper figure from the saved seed-
 
 ## Run the project
 
-For the live demo, use the **CBN-off AC-GAN with the auxiliary classifier**, trained for
-12,000 updates with seed 2026. The script loads its EMA generator weights from
-`runs/discriminator/seed2026/auxiliary/model_12000.pt` and uses `--truncation 1.0`.
-This checkpoint had the lowest FID (127.05) and KID (0.0474) and the highest class hit
-rate (90.16%) in the [discriminator comparison](results/discriminator/scores.csv).
-See [DEMO.md](DEMO.md) for checkpoint paths and commands to run inference without
-retraining. It covers the live demo, generation without reference photos, and
-evaluation on your own class-labeled test set with `--test-dir`.
+### Pretrained checkpoints
 
-Both workflows use the dataset and split in this repository. The earlier CBN-on
-model for the main report comparison is saved at `runs/current/model_12000.pt`.
+These checkpoints are included in the repository. Paths are relative to the
+repository root (`/standard/mlia/MLIA-ACGAN/code` in the Rivanna setup below).
+
+| Model | Checkpoint |
+| --- | --- |
+| Final AC-GAN (auxiliary classifier, CBN off, EMA) | [`runs/discriminator/seed2026/auxiliary/model_12000.pt`](runs/discriminator/seed2026/auxiliary/model_12000.pt) |
+| AC-GAN ablation without the auxiliary head | [`runs/discriminator/seed2026/image-only/model_12000.pt`](runs/discriminator/seed2026/image-only/model_12000.pt) |
+| Standard cGAN | [`runs/discriminator/seed2026/class-conditional/model_12000.pt`](runs/discriminator/seed2026/class-conditional/model_12000.pt) |
+| Plain AC-GAN | [`runs/plain_acgan/model_12000.pt`](runs/plain_acgan/model_12000.pt) |
+| Earlier improved AC-GAN (CBN on) | [`runs/current/model_12000.pt`](runs/current/model_12000.pt) |
+| Unconditional GAN (DCGAN) | [`runs/unconditional/model_12000.pt`](runs/unconditional/model_12000.pt) |
+
+`demo.py` defaults to the final AC-GAN and truncation at 1.0. The
+`image-only` ablation still takes noise and a class label in the generator.
+Its discriminator receives only the image and predicts real or fake.
+Both networks are trained without classification loss. The standard cGAN
+instead gives the discriminator the image and its class label.
+
+See [DEMO.md](DEMO.md) for generation without reference photos and
+evaluation on your own class-labeled test set with `--test-dir`.
 
 There are two ways to generate without specifying a class at the command line.
 
@@ -145,21 +156,24 @@ There are two ways to generate without specifying a class at the command line.
 
    To show a single class, run `python demo.py --class-name bicycle --seed 17` and open `runs/demo/bicycle/real_vs_generated.png`. Valid classes are `airplane`, `bicycle`, `boat`, `car`, and `motorbike`. Change `--seed` to draw new samples.
 
-3. Evaluate the earlier CBN-on comparison from the included checkpoints. The separate `1.5` evaluation reproduces the earlier CBN-on truncation setting.
+3. Generate 10 PNGs per mode with the saved checkpoints. The no-auxiliary-head model generates two images per class with truncation at 1.0. Random-class AC-GAN and unconditional GAN use standard Gaussian noise, as in the original generation-mode comparison.
 
    ```powershell
-   python evaluate.py runs/plain_acgan/model_12000.pt runs/current/model_12000.pt --output runs/evaluation
-   python evaluate.py runs/current/model_12000.pt --truncation 1.5 --output runs/evaluation_truncated
-   ```
+   # No auxiliary head
+   python train.py --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt --truncation 1.0 --output runs/demo/no_aux
 
-4. Generate ten images with random-class AC-GAN or the separately trained unconditional GAN. Both use standard Gaussian noise for this workflow. These commands reproduce the sampling settings of the report's original generation-mode comparison.
-
-   ```powershell
    # Random-class AC-GAN
    python train.py --checkpoint runs/current/model_12000.pt --random-class --seed 2026 --output runs/demo/random_class
 
    # Unconditional GAN
    python train.py --checkpoint runs/unconditional/model_12000.pt --output runs/demo/unconditional
+   ```
+
+4. Evaluate the earlier CBN-on comparison from the included checkpoints. The separate `1.5` evaluation reproduces the earlier CBN-on truncation setting.
+
+   ```powershell
+   python evaluate.py runs/plain_acgan/model_12000.pt runs/current/model_12000.pt --output runs/evaluation
+   python evaluate.py runs/current/model_12000.pt --truncation 1.5 --output runs/evaluation_truncated
    ```
 
 5. Export the three-way comparison using both trained checkpoints.
@@ -180,7 +194,21 @@ python evaluate.py runs/plain_acgan/model_12000.pt --truncation 1.0 --output run
 The two AC-GAN generation modes use the final EMA checkpoint and truncated
 noise. The separate unconditional GAN uses standard Gaussian noise.
 
-### Discriminator ablation (PowerShell)
+### Evaluate the saved discriminator ablation
+
+From the repository root, evaluate all three saved checkpoints at
+truncation 1.0. On Rivanna, prefix the command with
+`apptainer exec --nv "$image"` after loading the container.
+
+```bash
+python evaluate.py runs/discriminator/seed2026/auxiliary/model_12000.pt runs/discriminator/seed2026/image-only/model_12000.pt runs/discriminator/seed2026/class-conditional/model_12000.pt --truncation 1.0 --output runs/discriminator_eval
+```
+
+The evaluator writes `runs/discriminator_eval/scores.csv`, per-model
+`metrics.json` files, and a matched-noise comparison figure.
+The [original ablation results](results/discriminator/scores.csv) are included.
+
+### Retrain the discriminator ablation (PowerShell)
 
 To retrain the three variants, use a fresh run directory and keep the CBN-off generator, seed,
 64×64 crops, 4-pixel translation, 25% horizontal flip, and EMA.
@@ -198,9 +226,8 @@ $checkpoints = $variants | ForEach-Object { "$run/$_/model_12000.pt" }
 python evaluate.py @checkpoints --truncation 1.0 --output "$run/evaluation"
 ```
 
-Training uses standard Gaussian noise. Evaluation uses truncation at 1.0
-for all three checkpoints and saves `scores.csv`, per-model `metrics.json`
-files, and a matched-noise grid with real validation photos. The original results are in `results/discriminator/` and the included final checkpoints are in `runs/discriminator/seed2026/`.
+Training uses standard Gaussian noise. The command evaluates the new
+checkpoints at truncation 1.0 and saves the results in `$run/evaluation`.
 
 ### Rivanna (Bash)
 
@@ -234,9 +261,14 @@ files, and a matched-noise grid with real validation photos. The original result
      --checkpoint runs/discriminator/seed2026/auxiliary/model_12000.pt --truncation 1.0
    ```
 
-5. To reproduce the report's original generation modes (not final), use the included CBN-on and unconditional checkpoints. The PNGs go to `runs/demo/random_class/` and `runs/demo/unconditional/`.
+5. Generate 10 PNGs per mode with the saved checkpoints. The random-class and unconditional commands reproduce the original comparison. Step 6 reproduces the final report metrics. Find the PNGs under `/standard/mlia/MLIA-ACGAN/code/runs/demo/` in the subdirectory given by `--output`.
 
    ```bash
+   # No auxiliary head
+   apptainer exec --nv "$image" python train.py \
+     --checkpoint runs/discriminator/seed2026/image-only/model_12000.pt \
+     --truncation 1.0 --output runs/demo/no_aux
+
    # Random-class AC-GAN
    apptainer exec --nv "$image" python train.py --checkpoint runs/current/model_12000.pt \
      --random-class --seed 2026 --output runs/demo/random_class
